@@ -1,0 +1,206 @@
+
+"use client";
+
+import React from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  LayoutDashboard,
+  Package,
+  FolderTree,
+  Truck,
+  Users,
+  ShoppingBag,
+  Receipt,
+  Boxes,
+  CreditCard,
+  BarChart3,
+  UserCog,
+  Settings,
+  X,
+  LogOut,
+  ChevronRight,
+} from "lucide-react";
+
+interface AdminSidebarProps {
+  open: boolean;
+  onClose: () => void;
+  onLogout?: () => void;
+}
+
+const navGroups = [
+  {
+    title: "OVERVIEW",
+    items: [
+      { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
+    ],
+  },
+  {
+    title: "MANAGEMENT",
+    items: [
+      { label: "Products", href: "/admin/products", icon: Package },
+      { label: "Categories", href: "/admin/categories", icon: FolderTree },
+      { label: "Suppliers", href: "/admin/suppliers", icon: Truck },
+      { label: "Clients", href: "/admin/clients", icon: Users },
+    ],
+  },
+  {
+    title: "OPERATIONS",
+    items: [
+      { label: "Purchases", href: "/admin/purchases", icon: ShoppingBag },
+      { label: "Sales", href: "/admin/sales", icon: Receipt },
+      { label: "Inventory", href: "/admin/inventory", icon: Boxes },
+      { label: "Payments", href: "/admin/payments", icon: CreditCard },
+    ],
+  },
+  {
+    title: "SYSTEM",
+    items: [
+      { label: "Reports", href: "/admin/reports", icon: BarChart3 },
+      { label: "Users", href: "/admin/users", icon: UserCog },
+      { label: "Settings", href: "/admin/settings", icon: Settings },
+    ],
+  },
+];
+
+export default function AdminSidebar({
+  open,
+  onClose,
+  onLogout,
+}: AdminSidebarProps) {
+  const pathname = usePathname();
+
+  return (
+    <>
+      {/* Mobile Overlay */}
+      {open && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-sm lg:hidden"
+          onClick={onClose}
+        />
+      )}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex h-screen w-[270px] flex-col border-r border-white/[0.08] bg-[#101D3A] text-white shadow-2xl transition-transform duration-300 ease-in-out lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 lg:shadow-none ${
+          open ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        {/* Brand Header */}
+        <div className="flex h-[76px] shrink-0 items-center justify-between border-b border-white/[0.08] px-5">
+          <Link
+            href="/admin/dashboard"
+            onClick={onClose}
+            className="flex items-center gap-3"
+          >
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 shadow-lg shadow-blue-950/40">
+              <Boxes className="h-5 w-5 text-white" />
+            </div>
+
+            <div>
+              <h1 className="text-[15px] font-extrabold tracking-wide text-white">
+                INVENTORY PRO
+              </h1>
+              <p className="mt-1 text-[10px] font-semibold tracking-[0.16em] text-slate-400">
+                MANAGEMENT SYSTEM
+              </p>
+            </div>
+          </Link>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close sidebar"
+            className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-white lg:hidden"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Navigation - Independent Scroll */}
+        <nav
+          className="min-h-0 flex-1 space-y-6 overflow-x-hidden overflow-y-scroll overscroll-contain px-3 py-6 [scrollbar-color:#64748b_#101D3A] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-[6px] [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-track]:bg-[#101D3A] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-500 [&::-webkit-scrollbar-thumb:hover]:bg-slate-300"
+        >
+          {navGroups.map((group) => (
+            <div key={group.title}>
+              <p className="mb-3 px-3 text-[10px] font-extrabold tracking-[0.18em] text-slate-400">
+                {group.title}
+              </p>
+
+              <div className="space-y-1">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+
+                  const isActive =
+                    pathname === item.href ||
+                    pathname.startsWith(`${item.href}/`);
+
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={onClose}
+                      className={`group relative flex items-center gap-3 rounded-xl px-3.5 py-3 text-[13px] font-semibold tracking-[0.01em] transition-all duration-200 ${
+                        isActive
+                          ? "bg-blue-600 text-white shadow-lg shadow-blue-950/30"
+                          : "text-slate-300 hover:bg-white/[0.07] hover:text-white"
+                      }`}
+                    >
+                      {/* Active Indicator */}
+                      {isActive && (
+                        <span className="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-white" />
+                      )}
+
+                      <Icon
+                        className={`h-[18px] w-[18px] shrink-0 transition-all duration-200 ${
+                          isActive
+                            ? "text-white"
+                            : "text-slate-400 group-hover:text-blue-300"
+                        }`}
+                        strokeWidth={2}
+                      />
+
+                      <span className="flex-1">{item.label}</span>
+
+                      {isActive && (
+                        <ChevronRight className="h-4 w-4 text-blue-100" />
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        {/* Admin Profile & Logout */}
+        <div className="shrink-0 border-t border-white/[0.08] bg-[#0D1933] p-4">
+          <div className="mb-3 flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.05] p-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm font-bold text-white shadow-md">
+              A
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-bold text-white">
+                Administrator
+              </p>
+              <p className="mt-1 text-[11px] font-medium text-slate-400">
+                System Admin
+              </p>
+            </div>
+
+            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.5)]" />
+          </div>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="group flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-[13px] font-semibold text-slate-300 transition-all duration-200 hover:bg-red-500/10 hover:text-red-400"
+          >
+            <LogOut className="h-[18px] w-[18px] text-slate-400 transition group-hover:text-red-400" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </aside>
+    </>
+  );
+}

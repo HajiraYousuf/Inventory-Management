@@ -1,0 +1,215 @@
+
+ // use prisma-8
+
+model User {
+  id        ObjectId @id @map("_id")
+  fullName  String
+  email     String   @unique
+  password  String
+  phone     String?
+  role      String
+  isActive  Boolean
+  createdAt temporal.CreatedAt
+  updatedAt temporal.UpdatedAt
+
+  supplier      Supplier?
+  client        Client?
+  purchases     Purchase[]
+  sales         Sale[]
+  stockMovements StockMovement[]
+  payments      Payment[]
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model Category {
+  id          ObjectId @id @map("_id")
+  name        String   @unique
+  description String?
+  isActive    Boolean
+  createdAt   temporal.CreatedAt
+  updatedAt   temporal.UpdatedAt
+
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id            ObjectId @id @map("_id")
+  name          String
+  sku           String   @unique
+  description   String?
+  image         String?
+  purchasePrice Float
+  sellingPrice  Float
+  quantity      Int
+  minStock      Int
+  unit          String
+  isActive      Boolean
+  categoryId    ObjectId
+  supplierId    ObjectId?
+  createdAt     temporal.CreatedAt
+  updatedAt     temporal.UpdatedAt
+
+  category       Category       @relation(fields: [categoryId], references: [id])
+  supplier       Supplier?      @relation(fields: [supplierId], references: [id])
+  purchaseItems  PurchaseItem[]
+  saleItems      SaleItem[]
+  stockMovements StockMovement[]
+
+  @@map("products")
+}
+
+model Supplier {
+  id          ObjectId @id @map("_id")
+  userId      ObjectId @unique
+  companyName String?
+  address     String?
+  createdAt   temporal.CreatedAt
+  updatedAt   temporal.UpdatedAt
+
+  user      User       @relation(fields: [userId], references: [id])
+  products  Product[]
+  purchases Purchase[]
+
+  @@map("suppliers")
+}
+
+model Client {
+  id        ObjectId @id @map("_id")
+  userId    ObjectId @unique
+  address   String?
+  createdAt temporal.CreatedAt
+  updatedAt temporal.UpdatedAt
+
+  user  User   @relation(fields: [userId], references: [id])
+  sales Sale[]
+
+  @@map("clients")
+}
+
+model Purchase {
+  id            ObjectId @id @map("_id")
+  purchaseNo    String   @unique
+  supplierId    ObjectId
+  createdById   ObjectId
+  totalAmount   Float
+  status        String
+  paymentStatus String
+  notes         String?
+  purchaseDate  DateTime
+  createdAt     temporal.CreatedAt
+  updatedAt     temporal.UpdatedAt
+
+  supplier  Supplier       @relation(fields: [supplierId], references: [id])
+  createdBy User           @relation(fields: [createdById], references: [id])
+  items     PurchaseItem[]
+  payments  Payment[]
+
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id         ObjectId @id @map("_id")
+  purchaseId ObjectId
+  productId  ObjectId
+  quantity   Int
+  unitCost   Float
+  subtotal   Float
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id])
+  product  Product  @relation(fields: [productId], references: [id])
+
+  @@map("purchase_items")
+}
+
+model Sale {
+  id            ObjectId @id @map("_id")
+  saleNo        String   @unique
+  clientId      ObjectId?
+  createdById   ObjectId
+  saleType      String
+  totalAmount   Float
+  status        String
+  paymentStatus String
+  notes         String?
+  saleDate      DateTime
+  createdAt     temporal.CreatedAt
+  updatedAt     temporal.UpdatedAt
+
+  client    Client?    @relation(fields: [clientId], references: [id])
+  createdBy User       @relation(fields: [createdById], references: [id])
+  items     SaleItem[]
+  payments  Payment[]
+
+  @@map("sales")
+}
+
+model SaleItem {
+  id        ObjectId @id @map("_id")
+  saleId    ObjectId
+  productId ObjectId
+  quantity  Int
+  unitPrice Float
+  subtotal  Float
+
+  sale    Sale    @relation(fields: [saleId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("sale_items")
+}
+
+model StockMovement {
+  id          ObjectId @id @map("_id")
+  productId   ObjectId
+  userId      ObjectId
+  type        String
+  quantity    Int
+  previousQty Int
+  newQty      Int
+  reference   String?
+  notes       String?
+  createdAt   temporal.CreatedAt
+
+  product Product @relation(fields: [productId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@map("stock_movements")
+}
+
+model Payment {
+  id           ObjectId @id @map("_id")
+  paymentNo    String   @unique
+  saleId       ObjectId?
+  purchaseId   ObjectId?
+  recordedById ObjectId
+  amount       Float
+  method       String
+  status       String
+  reference    String?
+  notes        String?
+  paymentDate  DateTime
+  createdAt    temporal.CreatedAt
+
+  sale       Sale?     @relation(fields: [saleId], references: [id])
+  purchase   Purchase? @relation(fields: [purchaseId], references: [id])
+  recordedBy User      @relation(fields: [recordedById], references: [id])
+
+  @@map("payments")
+}
+
+model Notification {
+  id        ObjectId @id @map("_id")
+  userId    ObjectId
+  title     String
+  message   String
+  type      String
+  isRead    Boolean
+  createdAt temporal.CreatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("notifications")
+}
