@@ -194,9 +194,9 @@ export default function AdminSidebar({
           <button
             type="button"
             onClick={onLogout}
-            className="group flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-[13px] font-semibold text-slate-300 transition-all duration-200 hover:bg-red-500/10 hover:text-red-400"
+            className="group flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-[13px] font-semibold bg-red-500/20 text-red-300 transition-all duration-200 hover:bg-red-500/30 hover:text-red-400"
           >
-            <LogOut className="h-[18px] w-[18px] text-slate-400 transition group-hover:text-red-400" />
+            <LogOut className="h-[18px] w-[18px] text-red-400 transition group-hover:text-red-500" />
             <span>Sign Out</span>
           </button>
         </div>

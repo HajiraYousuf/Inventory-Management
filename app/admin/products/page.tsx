@@ -11,6 +11,11 @@ import {
   AlertTriangle,
   X,
   RefreshCw,
+  Eye,
+  Power,
+  CheckCircle2,
+  XCircle,
+  Boxes,
 } from "lucide-react";
 
 type Product = {
@@ -25,7 +30,7 @@ type Product = {
   quantity: number;
   minStock: number;
   unit: string;
-  isActive: boolean;
+  isActive?: boolean;
   categoryId: string;
   supplierId?: string | null;
   category?: { name: string };
@@ -70,7 +75,15 @@ export default function ProductsPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(
+    null
+  );
+
   const [modalOpen, setModalOpen] = useState(false);
+  const [viewOpen, setViewOpen] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(
+    null
+  );
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ProductForm>(emptyForm);
@@ -90,15 +103,11 @@ export default function ProductsPage() {
       const categoryData = await categoryRes.json();
 
       if (!productRes.ok) {
-        throw new Error(
-          productData.message || "Failed to load products"
-        );
+        throw new Error(productData.message || "Failed to load products");
       }
 
       if (!categoryRes.ok) {
-        throw new Error(
-          categoryData.message || "Failed to load categories"
-        );
+        throw new Error(categoryData.message || "Failed to load categories");
       }
 
       const productList =
@@ -111,9 +120,7 @@ export default function ProductsPage() {
       setCategories(Array.isArray(categoryList) ? categoryList : []);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong"
+        err instanceof Error ? err.message : "Something went wrong"
       );
     } finally {
       setLoading(false);
@@ -121,53 +128,8 @@ export default function ProductsPage() {
   }, []);
 
   useEffect(() => {
-  const controller = new AbortController();
-
-  async function fetchData() {
-    try {
-      const [productRes, categoryRes] = await Promise.all([
-        fetch("/api/products", {
-          cache: "no-store",
-          signal: controller.signal,
-        }),
-        fetch("/api/categories", {
-          cache: "no-store",
-          signal: controller.signal,
-        }),
-      ]);
-
-      const productData = await productRes.json();
-      const categoryData = await categoryRes.json();
-
-      if (!productRes.ok) {
-        throw new Error(productData.message || "Failed to load products");
-      }
-
-      const productList =
-        productData.products ?? productData.data ?? productData;
-
-      const categoryList =
-        categoryData.categories ?? categoryData.data ?? categoryData;
-
-      setProducts(Array.isArray(productList) ? productList : []);
-      setCategories(Array.isArray(categoryList) ? categoryList : []);
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-
-      setError(
-        err instanceof Error ? err.message : "Something went wrong"
-      );
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false);
-      }
-    }
-  }
-
-  fetchData();
-
-  return () => controller.abort();
-}, []);
+    loadData();
+  }, [loadData]);
 
   const filteredProducts = useMemo(() => {
     const term = search.toLowerCase().trim();
@@ -182,10 +144,56 @@ export default function ProductsPage() {
   const lowStockCount = useMemo(
     () =>
       products.filter(
-        (product) => product.quantity <= product.minStock
+        (product) => product.quantity > 0 && product.quantity <= product.minStock
       ).length,
     [products]
   );
+
+  const outOfStockCount = useMemo(
+    () => products.filter((product) => product.quantity <= 0).length,
+    [products]
+  );
+
+  const activeCount = useMemo(
+    () => products.filter((product) => product.isActive !== false).length,
+    [products]
+  );
+
+  function getProductId(product: Product) {
+    return product._id ?? product.id ?? "";
+  }
+
+  function getCategoryName(product: Product) {
+    return (
+      product.category?.name ??
+      categories.find(
+        (category) =>
+          (category._id ?? category.id) === product.categoryId
+      )?.name ??
+      "—"
+    );
+  }
+
+  function getStockStatus(product: Product) {
+    if (product.quantity <= 0) {
+      return {
+        label: "Out of Stock",
+        className: "bg-red-50 text-red-700",
+      };
+    }
+
+    if (product.quantity <= product.minStock) {
+      return {
+        label: "Low Stock",
+        className: "bg-amber-50 text-amber-700",
+      };
+    }
+
+    return {
+      label: "In Stock",
+      className: "bg-green-50 text-green-700",
+    };
+  }
 
   function openAddModal() {
     setEditingId(null);
@@ -195,7 +203,7 @@ export default function ProductsPage() {
   }
 
   function openEditModal(product: Product) {
-    const id = product._id ?? product.id;
+    const id = getProductId(product);
 
     if (!id) {
       setError("Product ID is missing");
@@ -221,9 +229,53 @@ export default function ProductsPage() {
     setModalOpen(true);
   }
 
-  async function handleSubmit(
-    e: React.FormEvent<HTMLFormElement>
-  ) {
+  function openViewModal(product: Product) {
+    setSelectedProduct(product);
+    setViewOpen(true);
+  }
+
+  async function handleToggleAvailability(product: Product) {
+    const id = getProductId(product);
+
+    if (!id) {
+      alert("Product ID is missing");
+      return;
+    }
+
+    const newStatus = product.isActive === false;
+
+    setUpdatingStatusId(id);
+
+    try {
+      const response = await fetch(`/api/products/${id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ isActive: newStatus }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.message || "Unable to update availability status"
+        );
+      }
+
+      await loadData();
+    } catch (err) {
+      alert(
+        err instanceof Error
+          ? err.message
+          : "Failed to update availability"
+      );
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     setSaving(true);
@@ -288,9 +340,7 @@ export default function ProductsPage() {
 
       if (!response.ok) {
         throw new Error(
-          result.message ||
-            result.error ||
-            "Unable to save product"
+          result.message || result.error || "Unable to save product"
         );
       }
 
@@ -301,9 +351,7 @@ export default function ProductsPage() {
       await loadData();
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to save product"
+        err instanceof Error ? err.message : "Unable to save product"
       );
     } finally {
       setSaving(false);
@@ -327,18 +375,12 @@ export default function ProductsPage() {
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          result.message || "Unable to delete product"
-        );
+        throw new Error(result.message || "Unable to delete product");
       }
 
       await loadData();
     } catch (err) {
-      alert(
-        err instanceof Error
-          ? err.message
-          : "Delete failed"
-      );
+      alert(err instanceof Error ? err.message : "Delete failed");
     }
   }
 
@@ -350,11 +392,9 @@ export default function ProductsPage() {
       {/* Page Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold text-slate-800">
-            Products
-          </h1>
+          <h1 className="text-2xl font-bold text-slate-800">Products</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Manage your products and stock information.
+            Manage products, stock levels and product availability.
           </p>
         </div>
 
@@ -368,18 +408,15 @@ export default function ProductsPage() {
       </div>
 
       {/* Statistics */}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-slate-500">
-                Total Products
-              </p>
+              <p className="text-sm text-slate-500">Total Products</p>
               <p className="mt-2 text-2xl font-bold text-slate-800">
                 {products.length}
               </p>
             </div>
-
             <div className="rounded-lg bg-blue-50 p-3 text-blue-600">
               <Package size={22} />
             </div>
@@ -389,34 +426,61 @@ export default function ProductsPage() {
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-slate-500">
-                Low Stock Products
-              </p>
+              <p className="text-sm text-slate-500">Low Stock</p>
               <p className="mt-2 text-2xl font-bold text-amber-600">
                 {lowStockCount}
               </p>
             </div>
-
             <div className="rounded-lg bg-amber-50 p-3 text-amber-600">
               <AlertTriangle size={22} />
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-slate-500">Out of Stock</p>
+              <p className="mt-2 text-2xl font-bold text-red-600">
+                {outOfStockCount}
+              </p>
+            </div>
+            <div className="rounded-lg bg-red-50 p-3 text-red-600">
+              <Boxes size={22} />
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-slate-500">Active Products</p>
+              <p className="mt-2 text-2xl font-bold text-green-600">
+                {activeCount}
+              </p>
+            </div>
+            <div className="rounded-lg bg-green-50 p-3 text-green-600">
+              <CheckCircle2 size={22} />
             </div>
           </div>
         </div>
       </div>
 
       {/* Products Table */}
-      <div className="rounded-xl border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div className="flex flex-col justify-between gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center">
-          <h2 className="font-semibold text-slate-800">
-            All Products
-          </h2>
+          <div>
+            <h2 className="font-semibold text-slate-800">All Products</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Product stock and availability information
+            </p>
+          </div>
 
           <div className="relative w-full sm:max-w-xs">
             <Search
               size={18}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
             />
-
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -439,10 +503,7 @@ export default function ProductsPage() {
           </div>
         ) : filteredProducts.length === 0 ? (
           <div className="p-12 text-center">
-            <Package
-              className="mx-auto text-slate-300"
-              size={36}
-            />
+            <Package className="mx-auto text-slate-300" size={36} />
             <p className="mt-3 font-medium text-slate-700">
               No products found
             </p>
@@ -452,7 +513,7 @@ export default function ProductsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full min-w-[1150px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-5 py-4">Product</th>
@@ -460,27 +521,28 @@ export default function ProductsPage() {
                   <th className="px-5 py-4">Category</th>
                   <th className="px-5 py-4">Purchase Price</th>
                   <th className="px-5 py-4">Selling Price</th>
-                  <th className="px-5 py-4">Stock</th>
-                  <th className="px-5 py-4">Status</th>
-                  <th className="px-5 py-4 text-right">
-                    Actions
-                  </th>
+                  <th className="px-5 py-4">Quantity</th>
+                  <th className="px-5 py-4">Stock Status</th>
+                  <th className="px-5 py-4">Availability</th>
+                  <th className="px-5 py-4 text-right">Actions</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-slate-100">
                 {filteredProducts.map((product) => {
-                  const id = product._id ?? product.id ?? "";
-                  const isLowStock =
-                    product.quantity <= product.minStock;
+                  const id = getProductId(product);
+                  const stockStatus = getStockStatus(product);
+                  const isActive = product.isActive !== false;
 
                   return (
-                    <tr
-                      key={id}
-                      className="hover:bg-slate-50"
-                    >
-                      <td className="whitespace-nowrap px-5 py-4 font-medium text-slate-800">
-                        {product.name}
+                    <tr key={id} className="transition hover:bg-slate-50">
+                      <td className="whitespace-nowrap px-5 py-4">
+                        <div className="font-semibold text-slate-800">
+                          {product.name}
+                        </div>
+                        <div className="mt-1 text-xs text-slate-400">
+                          Min. stock: {product.minStock} {product.unit}
+                        </div>
                       </td>
 
                       <td className="px-5 py-4 text-slate-500">
@@ -488,13 +550,7 @@ export default function ProductsPage() {
                       </td>
 
                       <td className="px-5 py-4 text-slate-600">
-                        {product.category?.name ??
-                          categories.find(
-                            (category) =>
-                              (category._id ?? category.id) ===
-                              product.categoryId
-                          )?.name ??
-                          "—"}
+                        {getCategoryName(product)}
                       </td>
 
                       <td className="px-5 py-4 text-slate-600">
@@ -505,44 +561,74 @@ export default function ProductsPage() {
                         ${Number(product.sellingPrice).toFixed(2)}
                       </td>
 
+                      <td className="px-5 py-4 font-medium text-slate-700">
+                        {product.quantity} {product.unit}
+                      </td>
+
                       <td className="px-5 py-4">
                         <span
-                          className={
-                            isLowStock
-                              ? "font-semibold text-amber-600"
-                              : "text-slate-700"
-                          }
+                          className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${stockStatus.className}`}
                         >
-                          {product.quantity} {product.unit}
+                          {stockStatus.label}
                         </span>
                       </td>
 
                       <td className="px-5 py-4">
                         <span
-                          className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                            isLowStock
-                              ? "bg-amber-50 text-amber-700"
-                              : "bg-green-50 text-green-700"
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${
+                            isActive
+                              ? "bg-green-50 text-green-700"
+                              : "bg-red-50 text-red-700"
                           }`}
                         >
-                          {isLowStock ? "Low Stock" : "In Stock"}
+                          {isActive ? (
+                            <CheckCircle2 size={13} />
+                          ) : (
+                            <XCircle size={13} />
+                          )}
+                          {isActive ? "Active" : "Inactive"}
                         </span>
                       </td>
 
                       <td className="px-5 py-4">
-                        <div className="flex justify-end gap-2">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => openViewModal(product)}
+                            className="rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                            title="View product"
+                          >
+                            <Eye size={17} />
+                          </button>
+
+                          <button
+                            onClick={() => handleToggleAvailability(product)}
+                            disabled={updatingStatusId === id}
+                            className={`rounded-lg p-2 transition disabled:opacity-50 ${
+                              isActive
+                                ? "text-amber-600 hover:bg-amber-50"
+                                : "text-green-600 hover:bg-green-50"
+                            }`}
+                            title={isActive ? "Deactivate" : "Activate"}
+                          >
+                            {updatingStatusId === id ? (
+                              <RefreshCw size={17} className="animate-spin" />
+                            ) : (
+                              <Power size={17} />
+                            )}
+                          </button>
+
                           <button
                             onClick={() => openEditModal(product)}
-                            className="rounded-lg p-2 text-blue-600 hover:bg-blue-50"
-                            title="Edit"
+                            className="rounded-lg p-2 text-blue-600 transition hover:bg-blue-50"
+                            title="Edit product"
                           >
                             <Pencil size={17} />
                           </button>
 
                           <button
                             onClick={() => handleDelete(id)}
-                            className="rounded-lg p-2 text-red-500 hover:bg-red-50"
-                            title="Delete"
+                            className="rounded-lg p-2 text-red-500 transition hover:bg-red-50"
+                            title="Delete product"
                           >
                             <Trash2 size={17} />
                           </button>
@@ -557,16 +643,186 @@ export default function ProductsPage() {
         )}
       </div>
 
-      {/* Add / Edit Product Modal */}
+      {/* View Product Popup */}
+      {viewOpen && selectedProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4"
+          onClick={() => setViewOpen(false)}
+        >
+          <div
+            className="my-6 w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
+              <div>
+                <h2 className="text-lg font-bold text-slate-800">
+                  Product Details
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Complete product information
+                </p>
+              </div>
+
+              <button
+                onClick={() => setViewOpen(false)}
+                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="space-y-6 p-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                  <Package size={30} />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-xl font-bold text-slate-800">
+                    {selectedProduct.name}
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-500">
+                    SKU: {selectedProduct.sku}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                      selectedProduct.isActive === false
+                        ? "bg-red-50 text-red-700"
+                        : "bg-green-50 text-green-700"
+                    }`}
+                  >
+                    {selectedProduct.isActive === false
+                      ? "Inactive"
+                      : "Active"}
+                  </span>
+
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-semibold ${getStockStatus(selectedProduct).className}`}
+                  >
+                    {getStockStatus(selectedProduct).label}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-xs font-medium text-slate-500">
+                    Category
+                  </p>
+                  <p className="mt-2 font-semibold text-slate-800">
+                    {getCategoryName(selectedProduct)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-xs font-medium text-slate-500">
+                    SKU
+                  </p>
+                  <p className="mt-2 font-semibold text-slate-800">
+                    {selectedProduct.sku}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-xs font-medium text-slate-500">
+                    Purchase Price
+                  </p>
+                  <p className="mt-2 font-semibold text-slate-800">
+                    ${Number(selectedProduct.purchasePrice).toFixed(2)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-xs font-medium text-slate-500">
+                    Selling Price
+                  </p>
+                  <p className="mt-2 font-semibold text-slate-800">
+                    ${Number(selectedProduct.sellingPrice).toFixed(2)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-xs font-medium text-slate-500">
+                    Available Quantity
+                  </p>
+                  <p className="mt-2 font-semibold text-slate-800">
+                    {selectedProduct.quantity} {selectedProduct.unit}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <p className="text-xs font-medium text-slate-500">
+                    Minimum Stock
+                  </p>
+                  <p className="mt-2 font-semibold text-slate-800">
+                    {selectedProduct.minStock} {selectedProduct.unit}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-100 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Description
+                </p>
+                <p className="mt-2 text-sm leading-6 text-slate-700">
+                  {selectedProduct.description || "No description available."}
+                </p>
+              </div>
+
+              <div className="flex flex-col-reverse justify-between gap-3 border-t border-slate-100 pt-5 sm:flex-row">
+                <button
+                  onClick={() => {
+                    setViewOpen(false);
+                    handleToggleAvailability(selectedProduct);
+                  }}
+                  className={`rounded-lg px-4 py-2.5 text-sm font-semibold ${
+                    selectedProduct.isActive === false
+                      ? "bg-green-50 text-green-700 hover:bg-green-100"
+                      : "bg-amber-50 text-amber-700 hover:bg-amber-100"
+                  }`}
+                >
+                  {selectedProduct.isActive === false
+                    ? "Activate Product"
+                    : "Deactivate Product"}
+                </button>
+
+                <div className="flex justify-end gap-3">
+                  <button
+                    onClick={() => setViewOpen(false)}
+                    className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                  >
+                    Close
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setViewOpen(false);
+                      openEditModal(selectedProduct);
+                    }}
+                    className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    <Pencil size={15} />
+                    Edit Product
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Product Popup */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4">
-          <div className="my-6 w-full max-w-2xl rounded-xl bg-white shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4">
+          <div className="my-6 w-full max-w-2xl rounded-2xl bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 p-5">
               <div>
                 <h2 className="text-lg font-bold text-slate-800">
                   {editingId ? "Edit Product" : "Add New Product"}
                 </h2>
-
                 <p className="mt-1 text-sm text-slate-500">
                   Enter product information below.
                 </p>
@@ -584,10 +840,7 @@ export default function ProductsPage() {
               </button>
             </div>
 
-            <form
-              onSubmit={handleSubmit}
-              className="space-y-4 p-5"
-            >
+            <form onSubmit={handleSubmit} className="space-y-4 p-5">
               {error && (
                 <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
                   {error}
@@ -602,10 +855,7 @@ export default function ProductsPage() {
                     className={inputClass}
                     value={form.name}
                     onChange={(e) =>
-                      setForm({
-                        ...form,
-                        name: e.target.value,
-                      })
+                      setForm({ ...form, name: e.target.value })
                     }
                   />
                 </label>
@@ -617,10 +867,7 @@ export default function ProductsPage() {
                     className={inputClass}
                     value={form.sku}
                     onChange={(e) =>
-                      setForm({
-                        ...form,
-                        sku: e.target.value,
-                      })
+                      setForm({ ...form, sku: e.target.value })
                     }
                   />
                 </label>
@@ -635,10 +882,7 @@ export default function ProductsPage() {
                     className={inputClass}
                     value={form.purchasePrice}
                     onChange={(e) =>
-                      setForm({
-                        ...form,
-                        purchasePrice: e.target.value,
-                      })
+                      setForm({ ...form, purchasePrice: e.target.value })
                     }
                   />
                 </label>
@@ -653,10 +897,7 @@ export default function ProductsPage() {
                     className={inputClass}
                     value={form.sellingPrice}
                     onChange={(e) =>
-                      setForm({
-                        ...form,
-                        sellingPrice: e.target.value,
-                      })
+                      setForm({ ...form, sellingPrice: e.target.value })
                     }
                   />
                 </label>
@@ -671,10 +912,7 @@ export default function ProductsPage() {
                     className={inputClass}
                     value={form.quantity}
                     onChange={(e) =>
-                      setForm({
-                        ...form,
-                        quantity: e.target.value,
-                      })
+                      setForm({ ...form, quantity: e.target.value })
                     }
                   />
                 </label>
@@ -689,10 +927,7 @@ export default function ProductsPage() {
                     className={inputClass}
                     value={form.minStock}
                     onChange={(e) =>
-                      setForm({
-                        ...form,
-                        minStock: e.target.value,
-                      })
+                      setForm({ ...form, minStock: e.target.value })
                     }
                   />
                 </label>
@@ -704,10 +939,7 @@ export default function ProductsPage() {
                     className={inputClass}
                     value={form.unit}
                     onChange={(e) =>
-                      setForm({
-                        ...form,
-                        unit: e.target.value,
-                      })
+                      setForm({ ...form, unit: e.target.value })
                     }
                   />
                 </label>
@@ -719,23 +951,15 @@ export default function ProductsPage() {
                     className={inputClass}
                     value={form.categoryId}
                     onChange={(e) =>
-                      setForm({
-                        ...form,
-                        categoryId: e.target.value,
-                      })
+                      setForm({ ...form, categoryId: e.target.value })
                     }
                   >
                     <option value="">Select category</option>
-
                     {categories.map((category) => {
-                      const categoryId =
-                        category._id ?? category.id ?? "";
+                      const categoryId = category._id ?? category.id ?? "";
 
                       return (
-                        <option
-                          key={categoryId}
-                          value={categoryId}
-                        >
+                        <option key={categoryId} value={categoryId}>
                           {category.name}
                         </option>
                       );
@@ -750,10 +974,7 @@ export default function ProductsPage() {
                     className={inputClass}
                     value={form.description}
                     onChange={(e) =>
-                      setForm({
-                        ...form,
-                        description: e.target.value,
-                      })
+                      setForm({ ...form, description: e.target.value })
                     }
                   />
                 </label>

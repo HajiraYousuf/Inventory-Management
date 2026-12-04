@@ -276,6 +276,73 @@ export async function DELETE(
 }
 
 
+export async function PATCH(
+  req: NextRequest,
+  context: RouteContext
+) {
+  try {
+    const user = await requireRole(["ADMIN"]);
+
+    if (!user) {
+      return NextResponse.json(
+        { message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    const { id } = await context.params;
+
+    if (!ObjectId.isValid(id)) {
+      return NextResponse.json(
+        { message: "Invalid product ID" },
+        { status: 400 }
+      );
+    }
+
+    const body = await req.json();
+
+    if (typeof body.isActive !== "boolean") {
+      return NextResponse.json(
+        { message: "Invalid product status" },
+        { status: 400 }
+      );
+    }
+
+    const db = await getDatabase();
+
+    const result = await db.collection("products").updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          isActive: body.isActive,
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      return NextResponse.json(
+        { message: "Product not found" },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: body.isActive
+        ? "Product activated successfully"
+        : "Product deactivated successfully",
+    });
+  } catch (error) {
+    console.error("UPDATE PRODUCT STATUS ERROR:", error);
+
+    return NextResponse.json(
+      { message: "Failed to update product status" },
+      { status: 500 }
+    );
+  }
+}
+
 // // PATCH PRODUCT
 // export async function PATCH(req: NextRequest) {
 //   try {
