@@ -1,104 +1,361 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { ObjectId } from "mongodb";
+import { ObjectId, type Document } from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
-import { getAuthUser, requireRole } from "@/lib/auth";
+import { getAuthUser } from "@/lib/auth";
 
-type Context = { params: Promise<{ id: string }> };
+type Context = {
+  params: Promise<{ id: string }>;
+};
 
-export async function GET(_req: NextRequest, { params }: Context) {
+type AuthData = {
+  id?: string;
+  _id?: string;
+  userId?: string;
+  sub?: string;
+  email?: string;
+  role?: string;
+};
+
+type SaleUpdateBody = {
+  status?: string;
+  paymentStatus?: string;
+  notes?: string;
+};
+
+function getAuthId(auth: AuthData): string | null {
+  return [
+    auth.id,
+    auth._id,
+    auth.userId,
+    auth.sub,
+  ].find(
+    (value) =>
+      typeof value === "string" && ObjectId.isValid(value)
+  ) ?? null;
+}
+
+// GET SALE DETAILS
+export async function GET(
+  _req: NextRequest,
+  { params }: Context
+) {
   try {
-    const auth = await getAuthUser();
+    const auth = (await getAuthUser()) as AuthData | null;
+
     if (!auth) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { message: "Unauthorized" },
+        { status: 401 }
+      );
     }
 
     const { id } = await params;
+
     if (!ObjectId.isValid(id)) {
-      return NextResponse.json({ message: "Invalid sale ID" }, { status: 400 });
+      return NextResponse.json(
+        { message: "Invalid sale ID" },
+        { status: 400 }
+      );
     }
 
     const db = await getDatabase();
     const saleId = new ObjectId(id);
-    const sale = await db.collection("sales").findOne({ _id: saleId });
+
+    const sale = await db.collection("sales").findOne({
+      _id: saleId,
+    });
 
     if (!sale) {
-      return NextResponse.json({ message: "Sale not found" }, { status: 404 });
+      return NextResponse.json(
+        { message: "Sale not found" },
+        { status: 404 }
+      );
     }
 
-    // Clients may only view their own sales.
     if (auth.role === "CLIENT") {
+      const userId = getAuthId(auth);
+
+      if (!userId) {
+        return NextResponse.json(
+          { message: "Client account ID could not be resolved" },
+          { status: 400 }
+        );
+      }
+
       const client = await db.collection("clients").findOne({
-        userId: new ObjectId(auth.userId),
+        userId: new ObjectId(userId),
       });
 
-      if (!client || !sale.clientId || !sale.clientId.equals(client._id)) {
-        return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+      if (
+        !client ||
+        !sale.clientId ||
+        sale.clientId.toString() !== client._id.toString()
+      ) {
+        return NextResponse.json(
+          { message: "Forbidden" },
+          { status: 403 }
+        );
       }
+    } else if (auth.role !== "ADMIN") {
+      return NextResponse.json(
+        { message: "Forbidden" },
+        { status: 403 }
+      );
     }
 
     const [items, payments, client] = await Promise.all([
-      db.collection("sale_items").find({ saleId }).toArray(),
-      db.collection("payments").find({ saleId }).toArray(),
+      db.collection("sale_items")
+        .find({ saleId })
+        .toArray(),
+
+      db.collection("payments")
+        .find({ saleId })
+        .toArray(),
+
       sale.clientId
-        ? db.collection("clients").findOne({ _id: sale.clientId })
+        ? db.collection("clients").findOne({
+            _id: sale.clientId,
+          })
         : Promise.resolve(null),
     ]);
 
-    return NextResponse.json({ sale, items, payments, client });
-  } catch (error) {
-    console.error(error);
-    return NextResponse.json({ message: "Failed to get sale" }, { status: 500 });
+    let clientWithUser: Document | null = client;
+
+    if (client?.userId) {
+      const user = await db.collection("users").findOne(
+        { _id: client.userId },
+        {
+          projection: {
+            fullName: 1,
+            email: 1,
+          },
+        }
+      );
+
+      clientWithUser = {
+        ...client,
+        id: client._id.toString(),
+        _id: client._id.toString(),
+        user: user
+          ? {
+              fullName: user.fullName,
+              email: user.email,
+            }
+          : null,
+      };
+    }
+
+    const productIds = [
+      ...new Set(
+        items.map((item) => item.productId.toString())
+      ),
+    ].map((productId) => new ObjectId(productId));
+
+    const products = await db.collection("products")
+      .find({
+        _id: { $in: productIds },
+      })
+      .project({
+        name: 1,
+        sku: 1,
+      })
+      .toArray();
+
+    const formattedItems = items.map((item) => {
+      const product = products.find(
+        (p) =>
+          p._id.toString() === item.productId.toString()
+      );
+
+      return {
+        ...item,
+        id: item._id.toString(),
+        _id: item._id.toString(),
+        saleId: item.saleId.toString(),
+        productId: item.productId.toString(),
+        productName: product?.name ?? "Unknown product",
+        productSku: product?.sku ?? "",
+      };
+    });
+
+    const formattedPayments = payments.map((payment) => ({
+      ...payment,
+      id: payment._id.toString(),
+      _id: payment._id.toString(),
+      saleId: payment.saleId?.toString(),
+      recordedById: payment.recordedById?.toString(),
+    }));
+
+    return NextResponse.json({
+      sale: {
+        ...sale,
+        id: sale._id.toString(),
+        _id: sale._id.toString(),
+        clientId: sale.clientId?.toString() ?? null,
+        createdById: sale.createdById.toString(),
+      },
+      items: formattedItems,
+      payments: formattedPayments,
+      client: clientWithUser,
+    });
+  } catch (error: unknown) {
+    console.error("GET SALE DETAILS ERROR:", error);
+
+    return NextResponse.json(
+      {
+        message: "Failed to get sale",
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unknown error",
+      },
+      { status: 500 }
+    );
   }
 }
 
-export async function PUT(req: NextRequest, { params }: Context) {
+// UPDATE SALE
+export async function PUT(
+  req: NextRequest,
+  { params }: Context
+) {
   try {
-    const auth = await requireRole(["ADMIN"]);
+    const auth = (await getAuthUser()) as AuthData | null;
+
     if (!auth) {
-      return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+      return NextResponse.json(
+        { message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    if (auth.role !== "ADMIN") {
+      return NextResponse.json(
+        { message: "Forbidden" },
+        { status: 403 }
+      );
     }
 
     const { id } = await params;
+
     if (!ObjectId.isValid(id)) {
-      return NextResponse.json({ message: "Invalid sale ID" }, { status: 400 });
+      return NextResponse.json(
+        { message: "Invalid sale ID" },
+        { status: 400 }
+      );
     }
 
-    const body = await req.json();
-    const update: Record<string, unknown> = { updatedAt: new Date() };
+    const body = (await req.json()) as SaleUpdateBody;
+    const db = await getDatabase();
+    const saleId = new ObjectId(id);
 
-    if (body.notes !== undefined) {
-      update.notes = body.notes ? String(body.notes).trim() : null;
+    const existing = await db.collection("sales").findOne({
+      _id: saleId,
+    });
+
+    if (!existing) {
+      return NextResponse.json(
+        { message: "Sale not found" },
+        { status: 404 }
+      );
     }
+
+    const update: Document = {
+      updatedAt: new Date(),
+    };
 
     if (body.status !== undefined) {
-      const allowed = ["PENDING", "COMPLETED", "CANCELLED"];
-      if (!allowed.includes(String(body.status))) {
-        return NextResponse.json({ message: "Invalid sale status" }, { status: 400 });
+      const status = body.status.toUpperCase();
+
+      const allowed = [
+        "PENDING",
+        "COMPLETED",
+        "CANCELLED",
+      ];
+
+      if (!allowed.includes(status)) {
+        return NextResponse.json(
+          { message: "Invalid sale status" },
+          { status: 400 }
+        );
       }
-      update.status = String(body.status);
+
+      update.status = status;
     }
 
-    const db = await getDatabase();
-    const result = await db.collection("sales").updateOne(
-      { _id: new ObjectId(id) },
+    if (body.paymentStatus !== undefined) {
+      const paymentStatus = body.paymentStatus.toUpperCase();
+
+      const allowed = [
+        "PAID",
+        "UNPAID",
+        "PARTIAL",
+      ];
+
+      if (!allowed.includes(paymentStatus)) {
+        return NextResponse.json(
+          { message: "Invalid payment status" },
+          { status: 400 }
+        );
+      }
+
+      update.paymentStatus = paymentStatus;
+    }
+
+    if (body.notes !== undefined) {
+      update.notes = body.notes.trim() || null;
+    }
+
+    await db.collection("sales").updateOne(
+      { _id: saleId },
       { $set: update }
     );
 
-    if (!result.matchedCount) {
-      return NextResponse.json({ message: "Sale not found" }, { status: 404 });
+    const updatedSale = await db.collection("sales").findOne({
+      _id: saleId,
+    });
+
+    if (!updatedSale) {
+      return NextResponse.json(
+        { message: "Updated sale not found" },
+        { status: 404 }
+      );
     }
 
-    return NextResponse.json({ message: "Sale updated successfully" });
-  } catch (error) {
-    console.error(error);
-    return NextResponse.json({ message: "Failed to update sale" }, { status: 500 });
+    return NextResponse.json({
+      message: "Sale updated successfully",
+      sale: {
+        ...updatedSale,
+        id: updatedSale._id.toString(),
+        _id: updatedSale._id.toString(),
+        clientId: updatedSale.clientId?.toString() ?? null,
+        createdById: updatedSale.createdById.toString(),
+      },
+    });
+  } catch (error: unknown) {
+    console.error("UPDATE SALE ERROR:", error);
+
+    return NextResponse.json(
+      {
+        message: "Failed to update sale",
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unknown error",
+      },
+      { status: 500 }
+    );
   }
 }
 
+// DELETE SALE
 export async function DELETE() {
   return NextResponse.json(
-    { message: "Sales cannot be deleted because they affect stock and financial history." },
+    {
+      message:
+        "Sales cannot be deleted because they affect stock and financial history.",
+    },
     { status: 409 }
   );
 }

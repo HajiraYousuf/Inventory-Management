@@ -15,7 +15,6 @@ import {
   Boxes,
   CreditCard,
   BarChart3,
-  UserCog,
   Settings,
   X,
   LogOut,
@@ -57,7 +56,6 @@ const navGroups = [
     title: "SYSTEM",
     items: [
       { label: "Reports", href: "/admin/reports", icon: BarChart3 },
-      { label: "Users", href: "/admin/users", icon: UserCog },
       { label: "Settings", href: "/admin/settings", icon: Settings },
     ],
   },

@@ -2,12 +2,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   Double,
+  Int32,
   ObjectId,
   type Db,
   type Document,
 } from "mongodb";
 import { getAuthUser } from "@/lib/auth";
 import { getDatabase } from "@/lib/mongodb";
+import { notifyAdmins, notifyUser } from "@/lib/notifications";
 
 type AuthData = {
   id?: string;
@@ -44,6 +46,13 @@ type PreparedItem = {
   subtotal: number;
 };
 
+type StockChange = {
+  productId: ObjectId;
+  previousQty: number;
+  previousPurchasePrice: unknown;
+  hadPurchasePrice: boolean;
+};
+
 // Get user ID from authentication data.
 function getUserId(auth: AuthData): string | null {
   const candidates = [
@@ -58,7 +67,8 @@ function getUserId(auth: AuthData): string | null {
 
   return (
     candidates.find(
-      (value) => typeof value === "string" && ObjectId.isValid(value)
+      (value) =>
+        typeof value === "string" && ObjectId.isValid(value)
     ) ?? null
   );
 }
@@ -81,8 +91,8 @@ async function resolveUserId(
       email: email.toLowerCase(),
     });
 
-    if (user) {
-      return user._id as ObjectId;
+    if (user?._id instanceof ObjectId) {
+      return user._id;
     }
   }
 
@@ -144,7 +154,9 @@ export async function GET() {
       return NextResponse.json({ purchases: [] });
     }
 
-    const purchaseIds = purchases.map((purchase) => purchase._id);
+    const purchaseIds = purchases.map(
+      (purchase) => purchase._id
+    );
 
     const supplierIds = [
       ...new Set(
@@ -155,20 +167,23 @@ export async function GET() {
     ].map((id) => new ObjectId(id));
 
     const [suppliers, purchaseItems] = await Promise.all([
-      db.collection("suppliers")
+      db
+        .collection("suppliers")
         .find({ _id: { $in: supplierIds } })
         .toArray(),
 
-      db.collection("purchase_items")
+      db
+        .collection("purchase_items")
         .find({ purchaseId: { $in: purchaseIds } })
         .toArray(),
     ]);
 
-    const supplierUserIds = suppliers.map(
-      (supplier) => supplier.userId
-    );
+    const supplierUserIds = suppliers
+      .map((supplier) => supplier.userId)
+      .filter((id) => id instanceof ObjectId);
 
-    const users = await db.collection("users")
+    const users = await db
+      .collection("users")
       .find({ _id: { $in: supplierUserIds } })
       .project({ fullName: 1, email: 1 })
       .toArray();
@@ -181,7 +196,8 @@ export async function GET() {
       ),
     ].map((id) => new ObjectId(id));
 
-    const products = await db.collection("products")
+    const products = await db
+      .collection("products")
       .find({ _id: { $in: productIds } })
       .project({ name: 1, sku: 1 })
       .toArray();
@@ -200,12 +216,14 @@ export async function GET() {
       const items = purchaseItems
         .filter(
           (item) =>
-            item.purchaseId.toString() === purchase._id.toString()
+            item.purchaseId.toString() ===
+            purchase._id.toString()
         )
         .map((item) => {
           const product = products.find(
-            (p) =>
-              p._id.toString() === item.productId.toString()
+            (productItem) =>
+              productItem._id.toString() ===
+              item.productId.toString()
           );
 
           return {
@@ -246,6 +264,15 @@ export async function GET() {
 
 // CREATE PURCHASE
 export async function POST(req: NextRequest) {
+  let db: Db | null = null;
+  let purchaseId: ObjectId | null = null;
+  let purchaseNo: string | null = null;
+  let totalAmount = 0;
+
+  const stockChanges: StockChange[] = [];
+
+  let purchaseRecordCreated = false;
+
   try {
     const auth = (await getAuthUser()) as AuthData | null;
 
@@ -263,13 +290,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const db = await getDatabase();
+    db = await getDatabase();
 
     const adminObjectId = await resolveUserId(auth, db);
 
     if (!adminObjectId) {
-      console.error("Could not resolve admin ID from auth:", auth);
-
       return NextResponse.json(
         {
           message:
@@ -324,7 +349,10 @@ export async function POST(req: NextRequest) {
     const preparedItems: PreparedItem[] = [];
 
     for (const item of items) {
-      if (!item.productId || !ObjectId.isValid(item.productId)) {
+      if (
+        !item.productId ||
+        !ObjectId.isValid(item.productId)
+      ) {
         return NextResponse.json(
           { message: "Invalid product ID" },
           { status: 400 }
@@ -370,19 +398,22 @@ export async function POST(req: NextRequest) {
         productId,
         quantity,
         unitCost,
-        subtotal: Number((quantity * unitCost).toFixed(2)),
+        subtotal: Number(
+          (quantity * unitCost).toFixed(2)
+        ),
       });
     }
 
-    const totalAmount = Number(
+    totalAmount = Number(
       preparedItems
         .reduce((sum, item) => sum + item.subtotal, 0)
         .toFixed(2)
     );
 
     const now = new Date();
-    const purchaseId = new ObjectId();
-    const purchaseNo = `PUR-${Date.now()}`;
+
+    purchaseId = new ObjectId();
+    purchaseNo = `PUR-${Date.now()}`;
 
     // 1. Create purchase record.
     await db.collection("purchases").insertOne({
@@ -399,13 +430,15 @@ export async function POST(req: NextRequest) {
       updatedAt: now,
     });
 
+    purchaseRecordCreated = true;
+
     // 2. Create purchase items.
     await db.collection("purchase_items").insertMany(
       preparedItems.map((item) => ({
         _id: new ObjectId(),
         purchaseId,
         productId: item.productId,
-        quantity: item.quantity,
+        quantity: new Int32(item.quantity),
         unitCost: new Double(item.unitCost),
         subtotal: new Double(item.subtotal),
       }))
@@ -430,30 +463,51 @@ export async function POST(req: NextRequest) {
 
       if (
         !Number.isSafeInteger(previousQty) ||
+        previousQty < 0 ||
         !Number.isSafeInteger(newQty)
       ) {
         throw new Error("Product stock quantity is invalid");
       }
 
-      await db.collection("products").updateOne(
-        { _id: item.productId },
-        {
-          $set: {
-            quantity: newQty,
-            purchasePrice: new Double(item.unitCost),
-            updatedAt: now,
-          },
-        }
-      );
+      const updateResult = await db
+        .collection("products")
+        .updateOne(
+          { _id: item.productId },
+          {
+            $set: {
+              quantity: new Int32(newQty),
+              purchasePrice: new Double(item.unitCost),
+              updatedAt: now,
+            },
+          }
+        );
+
+      if (updateResult.matchedCount !== 1) {
+        throw new Error(
+          `Could not update stock for product ${item.productId.toString()}`
+        );
+      }
+
+      // Save previous values so they can be restored if needed.
+      stockChanges.push({
+        productId: item.productId,
+        previousQty,
+        previousPurchasePrice: product.purchasePrice,
+        hadPurchasePrice:
+          Object.prototype.hasOwnProperty.call(
+            product,
+            "purchasePrice"
+          ),
+      });
 
       movements.push({
         _id: new ObjectId(),
         productId: item.productId,
         userId: adminObjectId,
         type: "PURCHASE",
-        quantity: item.quantity,
-        previousQty,
-        newQty,
+        quantity: new Int32(item.quantity),
+        previousQty: new Int32(previousQty),
+        newQty: new Int32(newQty),
         reference: purchaseNo,
         notes: `Stock added from purchase ${purchaseNo}`,
         createdAt: now,
@@ -462,7 +516,32 @@ export async function POST(req: NextRequest) {
 
     // 4. Save stock movements.
     if (movements.length > 0) {
-      await db.collection("stock_movements").insertMany(movements);
+      await db
+        .collection("stock_movements")
+        .insertMany(movements);
+    }
+
+    // 5. Notify admins after the purchase is successfully saved.
+    await notifyAdmins(db, {
+      title: "New Purchase Created",
+      message: `Purchase ${purchaseNo} has been created. Total amount: $${totalAmount.toFixed(2)}.`,
+      type: "PURCHASE",
+    });
+
+    // 6. Notify the supplier's linked user account.
+    const supplierUserId =
+      supplier.userId instanceof ObjectId
+        ? supplier.userId
+        : ObjectId.isValid(String(supplier.userId))
+          ? new ObjectId(String(supplier.userId))
+          : null;
+
+    if (supplierUserId) {
+      await notifyUser(db, supplierUserId, {
+        title: "New Purchase Received",
+        message: `A new purchase ${purchaseNo} has been recorded for your supplier account. Total: $${totalAmount.toFixed(2)}.`,
+        type: "PURCHASE",
+      });
     }
 
     return NextResponse.json(
@@ -483,6 +562,82 @@ export async function POST(req: NextRequest) {
     );
   } catch (error: unknown) {
     console.error("CREATE PURCHASE ERROR:", error);
+
+    // Rollback stock updates in reverse order.
+    if (db) {
+      for (const change of [...stockChanges].reverse()) {
+        try {
+          const setFields: Document = {
+            quantity: new Int32(change.previousQty),
+            updatedAt: new Date(),
+          };
+
+          const updateOperation: Document = {
+            $set: setFields,
+          };
+
+          if (change.hadPurchasePrice) {
+            setFields.purchasePrice =
+              change.previousPurchasePrice;
+          } else {
+            updateOperation.$unset = {
+              purchasePrice: "",
+            };
+          }
+
+          await db.collection("products").updateOne(
+            { _id: change.productId },
+            updateOperation
+          );
+        } catch (rollbackError: unknown) {
+          console.error(
+            "PURCHASE STOCK ROLLBACK ERROR:",
+            rollbackError
+          );
+        }
+      }
+
+      // Remove records belonging to this failed purchase.
+      if (purchaseId) {
+        try {
+          await db.collection("purchase_items").deleteMany({
+            purchaseId,
+          });
+        } catch (rollbackError: unknown) {
+          console.error(
+            "PURCHASE ITEMS ROLLBACK ERROR:",
+            rollbackError
+          );
+        }
+
+        if (purchaseRecordCreated) {
+          try {
+            await db.collection("purchases").deleteOne({
+              _id: purchaseId,
+            });
+          } catch (rollbackError: unknown) {
+            console.error(
+              "PURCHASE RECORD ROLLBACK ERROR:",
+              rollbackError
+            );
+          }
+        }
+      }
+
+      // Stock movements use purchaseNo as their reference.
+      if (purchaseNo) {
+        try {
+          await db.collection("stock_movements").deleteMany({
+            reference: purchaseNo,
+          });
+        } catch (rollbackError: unknown) {
+          console.error(
+            "PURCHASE MOVEMENTS ROLLBACK ERROR:",
+            rollbackError
+          );
+        }
+      }
+    }
 
     return NextResponse.json(
       {

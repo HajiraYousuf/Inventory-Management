@@ -1,111 +1,285 @@
-import React from "react";
+
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Package,
   AlertTriangle,
   DollarSign,
   ShoppingBag,
-  ArrowUpRight,
-  ArrowDownRight,
+  RefreshCw,
 } from "lucide-react";
 
-export interface StatItem {
-  title: string;
-  value: string;
-  change: string;
-  isPositive: boolean;
-  icon: "products" | "lowStock" | "revenue" | "purchases";
+interface Product {
+  quantity?: number;
+  minStock?: number;
+  isActive?: boolean;
 }
 
-interface DashboardStatsProps {
-  stats?: StatItem[];
+interface Sale {
+  totalAmount?: number;
+  status?: string;
 }
 
-const defaultStats: StatItem[] = [
-  {
-    title: "Total Products",
-    value: "1,284",
-    change: "+4.8% this month",
-    isPositive: true,
-    icon: "products",
-  },
-  {
-    title: "Total Sales",
-    value: "$48,920",
-    change: "+12.4% vs last month",
-    isPositive: true,
-    icon: "revenue",
-  },
-  {
-    title: "Total Purchases",
-    value: "$21,450",
-    change: "-2.1% restock spend",
-    isPositive: true,
-    icon: "purchases",
-  },
-  {
-    title: "Low Stock Items",
-    value: "14",
-    change: "Needs reorder soon",
-    isPositive: false,
-    icon: "lowStock",
-  },
-];
+interface Purchase {
+  totalAmount?: number;
+}
 
-function renderIcon(type: StatItem["icon"]) {
-  switch (type) {
-    case "products":
-      return <Package className="h-5 w-5 text-[#2563EB]" />;
-    case "revenue":
-      return <DollarSign className="h-5 w-5 text-[#2563EB]" />;
-    case "purchases":
-      return <ShoppingBag className="h-5 w-5 text-[#172554]" />;
-    case "lowStock":
-      return <AlertTriangle className="h-5 w-5 text-amber-600" />;
+interface Stats {
+  totalProducts: number;
+  totalSales: number;
+  totalPurchases: number;
+  lowStockItems: number;
+}
+
+const initialStats: Stats = {
+  totalProducts: 0,
+  totalSales: 0,
+  totalPurchases: 0,
+  lowStockItems: 0,
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function extractArray<T>(data: unknown, key: string): T[] {
+  if (Array.isArray(data)) {
+    return data as T[];
   }
+
+  if (isRecord(data) && Array.isArray(data[key])) {
+    return data[key] as T[];
+  }
+
+  return [];
 }
 
-export default function DashboardStats({
-  stats = defaultStats,
-}: DashboardStatsProps) {
-  return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {stats.map((stat) => (
-        <div
-          key={stat.title}
-          className="rounded-2xl border border-slate-200/80 bg-[#FFFFFF] p-5 shadow-xs transition hover:border-blue-200 hover:shadow-md"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-500">
-              {stat.title}
-            </span>
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F8FAFC] ring-1 ring-slate-200/70">
-              {renderIcon(stat.icon)}
-            </div>
-          </div>
+function formatCurrency(value: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
 
-          <div className="mt-3 flex items-baseline justify-between gap-2">
-            <h3 className="text-2xl font-bold tracking-tight text-[#0F172A]">
-              {stat.value}
-            </h3>
-            <span
-              className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-medium ${
-                stat.icon === "lowStock"
-                  ? "bg-amber-50 text-amber-700"
-                  : stat.isPositive
-                    ? "bg-blue-50 text-[#2563EB]"
-                    : "bg-rose-50 text-rose-700"
-              }`}
-            >
-              {stat.isPositive ? (
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              ) : (
-                <ArrowDownRight className="h-3.5 w-3.5" />
-              )}
-              {stat.change}
-            </span>
-          </div>
+export default function DashboardStats() {
+  const [stats, setStats] = useState<Stats>(initialStats);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const fetchStats = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const [productsResponse, salesResponse, purchasesResponse] =
+        await Promise.all([
+          fetch("/api/products", { cache: "no-store" }),
+          fetch("/api/sales", { cache: "no-store" }),
+          fetch("/api/purchases", { cache: "no-store" }),
+        ]);
+
+      if (!productsResponse.ok) {
+        throw new Error("Failed to load products");
+      }
+
+      if (!salesResponse.ok) {
+        throw new Error("Failed to load sales");
+      }
+
+      if (!purchasesResponse.ok) {
+        throw new Error("Failed to load purchases");
+      }
+
+      const [productsData, salesData, purchasesData]: [
+        unknown,
+        unknown,
+        unknown
+      ] = await Promise.all([
+        productsResponse.json(),
+        salesResponse.json(),
+        purchasesResponse.json(),
+      ]);
+
+      // Products API-gaagu wuxuu soo celiyaa Array toos ah.
+      // extractArray wuxuu aqbalayaa Array ama { products: [] }.
+      const products = extractArray<Product>(
+        productsData,
+        "products"
+      );
+
+      const sales = extractArray<Sale>(
+        salesData,
+        "sales"
+      );
+
+      const purchases = extractArray<Purchase>(
+        purchasesData,
+        "purchases"
+      );
+
+      // Active products oo keliya
+      const activeProducts = products.filter(
+        (product) => product.isActive === true
+      );
+
+      // Low stock: quantity <= minStock
+      const lowStockItems = activeProducts.filter((product) => {
+        const quantity = Number(product.quantity);
+        const minStock = Number(product.minStock);
+
+        return (
+          Number.isFinite(quantity) &&
+          Number.isFinite(minStock) &&
+          quantity <= minStock
+        );
+      });
+
+      // Completed sales oo keliya
+      const completedSales = sales.filter(
+        (sale) => sale.status?.toUpperCase() === "COMPLETED"
+      );
+
+      const totalSales = completedSales.reduce(
+        (sum, sale) => sum + (Number(sale.totalAmount) || 0),
+        0
+      );
+
+      const totalPurchases = purchases.reduce(
+        (sum, purchase) =>
+          sum + (Number(purchase.totalAmount) || 0),
+        0
+      );
+
+      setStats({
+        totalProducts: activeProducts.length,
+        totalSales,
+        totalPurchases,
+        lowStockItems: lowStockItems.length,
+      });
+    } catch (err) {
+      console.error("DASHBOARD STATS ERROR:", err);
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to load dashboard statistics"
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchStats();
+  }, [fetchStats]);
+
+  const statCards = [
+    {
+      title: "Total Products",
+      value: stats.totalProducts.toLocaleString(),
+      description: "Active products",
+      icon: Package,
+      iconClass: "bg-purple-100 text-purple-700",
+    },
+    {
+      title: "Total Sales",
+      value: formatCurrency(stats.totalSales),
+      description: "Completed sales",
+      icon: DollarSign,
+      iconClass: "bg-green-100 text-green-700",
+    },
+    {
+      title: "Total Purchases",
+      value: formatCurrency(stats.totalPurchases),
+      description: "Recorded purchases",
+      icon: ShoppingBag,
+      iconClass: "bg-blue-100 text-blue-700",
+    },
+    {
+      title: "Low Stock Items",
+      value: stats.lowStockItems.toLocaleString(),
+      description: "Products needing restock",
+      icon: AlertTriangle,
+      iconClass: "bg-orange-100 text-orange-700",
+    },
+  ];
+
+  return (
+    <section className="space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-gray-900">
+            Business Overview
+          </h2>
+          <p className="text-sm text-gray-500">
+            Live statistics from your inventory records
+          </p>
         </div>
-      ))}
-    </div>
+
+        <button
+          type="button"
+          onClick={() => void fetchStats()}
+          disabled={loading}
+          className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
+        >
+          <RefreshCw
+            size={15}
+            className={loading ? "animate-spin" : ""}
+          />
+          Refresh Stats
+        </button>
+      </div>
+
+      {error && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void fetchStats()}
+            className="font-semibold underline"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {statCards.map((card) => {
+          const Icon = card.icon;
+
+          return (
+            <div
+              key={card.title}
+              className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-gray-500">
+                  {card.title}
+                </p>
+
+                <div
+                  className={`flex h-10 w-10 items-center justify-center rounded-lg ${card.iconClass}`}
+                >
+                  <Icon size={20} />
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <h3 className="text-2xl font-bold text-gray-900">
+                  {loading ? "..." : card.value}
+                </h3>
+
+                <p className="mt-1 text-xs text-gray-500">
+                  {card.description}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

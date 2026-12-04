@@ -4,6 +4,7 @@ import { ObjectId } from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
 import { getAuthUser } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
+import { notifyAdmins, notifyUser } from "@/lib/notifications";
 
 export async function GET() {
   try {
@@ -91,6 +92,20 @@ export async function POST(req: NextRequest) {
       address: body.address ? String(body.address).trim() : null,
       createdAt: now,
       updatedAt: now,
+    });
+
+    // Notify Admins
+    await notifyAdmins(db, {
+      title: "New Client Registered",
+      message: `${fullName} has been added as a new client.`,
+      type: "CLIENT",
+    });
+
+    // Welcome notification for the new Client
+    await notifyUser(db, userId, {
+      title: "Welcome!",
+      message: "Your client account has been successfully created.",
+      type: "INFO",
     });
 
     return NextResponse.json({

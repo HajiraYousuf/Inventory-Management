@@ -213,3 +213,17 @@ model Notification {
 
   @@map("notifications")
 }
+
+model Settings {
+  id            ObjectId @id @map("_id")
+  companyName   String
+  companyEmail  String
+  phone         String?
+  address       String?
+  currency      String
+  lowStockAlert Int
+  createdAt     temporal.CreatedAt
+  updatedAt     temporal.UpdatedAt
+
+  @@map("settings")
+}

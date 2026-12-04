@@ -4,6 +4,7 @@ import { ObjectId } from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
 import { getAuthUser } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
+import { notifyAdmins, notifyUser } from "@/lib/notifications";
 
 export async function GET() {
   try {
@@ -109,6 +110,19 @@ export async function POST(req: NextRequest) {
       updatedAt: now,
     });
 
+    // Notify Admins
+    await notifyAdmins(db, {
+      title: "New Supplier Created",
+      message: `${fullName} has been added as a new supplier.`,
+      type: "SUPPLIER",
+    });
+
+    // Welcome notification for the new Supplier
+    await notifyUser(db, userId, {
+      title: "Welcome, Supplier!",
+      message: "Your supplier account has been successfully created.",
+      type: "INFO",
+    });
     return NextResponse.json({
       message: "Supplier created successfully",
       userId: userId.toString(),

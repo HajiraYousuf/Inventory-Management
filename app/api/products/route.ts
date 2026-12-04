@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ObjectId, Double, Int32 } from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
 import { getAuthUser } from "@/lib/auth";
+import { notifyAdmins, notifyUser } from "@/lib/notifications";
 
 // GET ALL PRODUCTS
 export async function GET(req: NextRequest) {
@@ -198,6 +199,36 @@ export async function POST(req: NextRequest) {
       updatedAt: now,
     });
 
+    // Notify admins
+    await notifyAdmins(db, {
+      title: "New Product Added",
+      message: `A new product "${name}" (SKU: ${sku}) has been added.`,
+      type: "PRODUCT",
+    });
+
+    // Notify assigned supplier
+    if (supplierObjectId) {
+      const supplier = await db.collection("suppliers").findOne({
+        _id: supplierObjectId,
+      });
+
+      if (supplier?.userId instanceof ObjectId) {
+        await notifyUser(db, supplier.userId, {
+          title: "New Product Assigned",
+          message: `The product "${name}" has been assigned to you as a supplier.`,
+          type: "PRODUCT",
+        });
+      }
+    }
+
+    // Low stock notification
+    if (quantity <= minStock) {
+      await notifyAdmins(db, {
+        title: "Low Stock Alert",
+        message: `${name} has low stock. Current quantity: ${quantity}, minimum stock: ${minStock}.`,
+        type: "LOW_STOCK",
+      });
+    }
     return NextResponse.json(
       {
         success: true,

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ObjectId, Double, Int32 } from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
 import { requireRole } from "@/lib/auth";
+import { notifyAdmins } from "@/lib/notifications";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -207,6 +208,29 @@ export async function PUT(
         reference: "PRODUCT_UPDATE",
         notes: "Stock quantity updated from product edit",
         createdAt: new Date(),
+      });
+    }
+
+
+    if (stockChanged) {
+      await notifyAdmins(db, {
+        title: "Inventory Adjusted",
+        message: `${name.trim()} stock was changed from ${previousQty} to ${newQty}.`,
+        type: "INVENTORY",
+      });
+    }
+
+    const previousMinStock = Number(existing.minStock ?? 0);
+
+    // Alert only when stock crosses from above minimum to minimum or below.
+    if (
+      previousQty > previousMinStock &&
+      newQty <= minimum
+    ) {
+      await notifyAdmins(db, {
+        title: "Low Stock Alert",
+        message: `${name.trim()} is low on stock. Current quantity: ${newQty}, minimum stock: ${minimum}.`,
+        type: "LOW_STOCK",
       });
     }
 
