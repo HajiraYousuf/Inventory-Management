@@ -24,12 +24,6 @@ const navigation = [
     ],
   },
   {
-    title: "MANAGEMENT",
-    items: [
-      { label: "My Products", href: "/supplier/products", icon: Package },
-    ],
-  },
-  {
     title: "OPERATIONS",
     items: [
       { label: "Supply Orders", href: "/supplier/orders", icon: ClipboardList },
