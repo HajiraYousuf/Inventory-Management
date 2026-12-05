@@ -5,31 +5,29 @@ import { getDatabase } from "@/lib/mongodb";
 import { getAuthUser } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
 import { notifyAdmins, notifyUser } from "@/lib/notifications";
+// app/api/suppliers/route.ts
 
 export async function GET() {
   try {
     const auth = await getAuthUser();
-    if (!auth) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
 
-    const db = await getDatabase();
-
-    if (auth.role === "SUPPLIER") {
-      const supplier = await db.collection("suppliers").findOne({
-        userId: new ObjectId(auth.userId),
-      });
-
-      return NextResponse.json(supplier ? [{
-        ...supplier,
-        id: supplier._id.toString(),
-        _id: undefined,
-      }] : []);
+    if (!auth) {
+      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
     }
 
-    if (auth.role !== "ADMIN") {
+    if (auth.role !== "ADMIN" && auth.role !== "SUPPLIER") {
       return NextResponse.json({ message: "Forbidden" }, { status: 403 });
     }
 
+    const db = await getDatabase();
+
+    const filter =
+      auth.role === "SUPPLIER"
+        ? { userId: new ObjectId(auth.userId) }
+        : {};
+
     const suppliers = await db.collection("suppliers").aggregate([
+      { $match: filter },
       {
         $lookup: {
           from: "users",
@@ -41,10 +39,12 @@ export async function GET() {
       { $unwind: "$user" },
       {
         $project: {
+          _id: 1,
+          userId: 1,
           companyName: 1,
           address: 1,
-          userId: 1,
           createdAt: 1,
+          updatedAt: 1,
           "user.fullName": 1,
           "user.email": 1,
           "user.phone": 1,
@@ -54,13 +54,25 @@ export async function GET() {
       { $sort: { createdAt: -1 } },
     ]).toArray();
 
-    return NextResponse.json(suppliers);
+    const formattedSuppliers = suppliers.map((supplier) => {
+      const { _id, ...rest } = supplier;
+
+      return {
+        ...rest,
+        id: _id.toString(),
+      };
+    });
+
+    return NextResponse.json(formattedSuppliers);
   } catch (error) {
-    console.error(error);
-    return NextResponse.json({ message: "Failed to fetch suppliers" }, { status: 500 });
+    console.error("GET SUPPLIERS ERROR:", error);
+
+    return NextResponse.json(
+      { message: "Failed to fetch suppliers" },
+      { status: 500 }
+    );
   }
 }
-
 export async function POST(req: NextRequest) {
   try {
     const auth = await getAuthUser();

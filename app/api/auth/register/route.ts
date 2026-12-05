@@ -1,165 +1,137 @@
 
-import { NextResponse } from 'next/server';
-import { db } from '@/prisma/db';
-import { hashPassword } from '@/lib/password';
-import { signAuthToken, type UserRole } from '@/lib/jwt';
-import { AUTH_COOKIE_NAME } from '@/lib/auth';
-
-const ALLOWED_PUBLIC_ROLES: UserRole[] = ['CLIENT', 'SUPPLIER'];
+import { NextResponse } from "next/server";
+import { db } from "@/prisma/db";
+import { hashPassword } from "@/lib/password";
+import { signAuthToken } from "@/lib/jwt";
+import { AUTH_COOKIE_NAME } from "@/lib/auth";
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
 
     const fullName =
-      typeof body.fullName === 'string' ? body.fullName.trim() : '';
+      typeof body.fullName === "string" ? body.fullName.trim() : "";
 
     const email =
-      typeof body.email === 'string'
+      typeof body.email === "string"
         ? body.email.trim().toLowerCase()
-        : '';
+        : "";
 
     const password =
-      typeof body.password === 'string' ? body.password : '';
+      typeof body.password === "string" ? body.password : "";
 
     const phone =
-      typeof body.phone === 'string' && body.phone.trim()
+      typeof body.phone === "string" && body.phone.trim()
         ? body.phone.trim()
         : null;
 
-    const requestedRole =
-      typeof body.role === 'string'
-        ? body.role.toUpperCase()
-        : 'CLIENT';
+    const address =
+      typeof body.address === "string" && body.address.trim()
+        ? body.address.trim()
+        : null;
 
-    // Validate required fields
+    // Required fields
     if (!fullName || !email || !password) {
       return NextResponse.json(
-        { error: 'Fadlan geli fullName, email, iyo password.' },
+        { error: "Fadlan geli magacaaga, email-kaaga iyo password-kaaga." },
         { status: 400 }
       );
     }
 
+    // Validate email
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json(
-        { error: 'Email sax ah geli.' },
+        { error: "Fadlan geli email sax ah." },
         { status: 400 }
       );
     }
 
+    // Validate password
     if (password.length < 6) {
       return NextResponse.json(
-        { error: 'Password-ku waa inuu ugu yaraan 6 xaraf ahaadaa.' },
+        { error: "Password-ku waa inuu ugu yaraan 6 xaraf ahaadaa." },
         { status: 400 }
       );
     }
 
-    // Public users cannot register as Admin
-    const role: UserRole = ALLOWED_PUBLIC_ROLES.includes(
-      requestedRole as UserRole
-    )
-      ? (requestedRole as UserRole)
-      : 'CLIENT';
-
-    // Check existing email
+    // Public registration is CLIENT only
     const existingUser = await db.orm.users
       .where({ email })
       .first();
 
     if (existingUser) {
       return NextResponse.json(
-        { error: 'Email-kan horay ayaa loo isticmaalay.' },
+        { error: "Email-kan horay ayaa loo isticmaalay." },
         { status: 409 }
       );
     }
 
-    // Hash password
     const hashedPassword = await hashPassword(password);
 
-    // Create user
+    // Always create a CLIENT account
     const createdUser = await db.orm.users.create({
       fullName,
       email,
       password: hashedPassword,
       phone,
-      role,
+      role: "CLIENT",
       isActive: true,
     });
 
-    // Create role-specific profile
-    if (role === 'SUPPLIER') {
-      await db.orm.suppliers.create({
-        userId: createdUser.id,
-        companyName:
-          typeof body.companyName === 'string'
-            ? body.companyName.trim() || null
-            : null,
-        address:
-          typeof body.address === 'string'
-            ? body.address.trim() || null
-            : null,
-      });
-    } else {
-      await db.orm.clients.create({
-        userId: createdUser.id,
-        address:
-          typeof body.address === 'string'
-            ? body.address.trim() || null
-            : null,
-      });
-    }
+    // Always create the Client profile
+    await db.orm.clients.create({
+      userId: createdUser.id,
+      address,
+    });
 
-    // Generate JWT
+    // Generate authentication token
     const token = signAuthToken({
       userId: String(createdUser.id),
-      role,
+      role: "CLIENT",
       email: createdUser.email,
     });
 
     const response = NextResponse.json(
       {
-        message: 'Akoonka si guul leh ayaa loo sameeyey.',
+        message: "Client account si guul leh ayaa loo sameeyey.",
         user: {
           id: String(createdUser.id),
           fullName: createdUser.fullName,
           email: createdUser.email,
           phone: createdUser.phone,
-          role: createdUser.role,
+          role: "CLIENT",
           isActive: createdUser.isActive,
         },
       },
       { status: 201 }
     );
 
-    // Set authentication cookie
     response.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
+      sameSite: "lax",
+      path: "/",
       maxAge: 60 * 60 * 24 * 7,
-      secure: process.env.NODE_ENV === 'production',
+      secure: process.env.NODE_ENV === "production",
     });
 
     return response;
-
   } catch (error) {
-    console.error('Register error:', error);
+    console.error("CLIENT REGISTER ERROR:", error);
 
-    // MongoDB duplicate key error
     if (
-      typeof error === 'object' &&
+      typeof error === "object" &&
       error !== null &&
-      'code' in error &&
+      "code" in error &&
       error.code === 11000
     ) {
       return NextResponse.json(
-        { error: 'Email-kan horay ayaa loo isticmaalay.' },
+        { error: "Email-kan horay ayaa loo isticmaalay." },
         { status: 409 }
       );
     }
 
     return NextResponse.json(
-      { error: 'Khalad ayaa dhacay intii la diiwaangelinayey user-ka.' },
+      { error: "Khalad ayaa dhacay intii la diiwaangelinayey account-ka." },
       { status: 500 }
     );
   }

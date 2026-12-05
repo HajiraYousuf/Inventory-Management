@@ -1,3 +1,4 @@
+
 "use client";
 
 import React from "react";
@@ -12,5 +13,10 @@ export function SupplierHeader({
   title = "Supplier Dashboard",
   onMenuClick,
 }: SupplierHeaderProps) {
-  return <Header title={title} onMenuClick={onMenuClick} />;
+  return (
+    <Header
+      title={title}
+      onMenuClick={onMenuClick}
+    />
+  );
 }
