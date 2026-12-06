@@ -24,7 +24,7 @@ type Product = {
   name: string;
   sku: string;
   description?: string;
-  image?: string;
+  image?: string | null;
   purchasePrice: number;
   sellingPrice: number;
   quantity: number;
@@ -46,6 +46,7 @@ type ProductForm = {
   name: string;
   sku: string;
   description: string;
+  image: string;
   purchasePrice: string;
   sellingPrice: string;
   quantity: string;
@@ -59,6 +60,7 @@ const emptyForm: ProductForm = {
   name: "",
   sku: "",
   description: "",
+  image: "",
   purchasePrice: "",
   sellingPrice: "",
   quantity: "0",
@@ -75,19 +77,16 @@ export default function ProductsPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(
-    null
-  );
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(
-    null
-  );
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ProductForm>(emptyForm);
   const [error, setError] = useState("");
+  const [imagePreviewError, setImagePreviewError] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -119,9 +118,7 @@ export default function ProductsPage() {
       setProducts(Array.isArray(productList) ? productList : []);
       setCategories(Array.isArray(categoryList) ? categoryList : []);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Something went wrong"
-      );
+      setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
       setLoading(false);
     }
@@ -167,8 +164,7 @@ export default function ProductsPage() {
     return (
       product.category?.name ??
       categories.find(
-        (category) =>
-          (category._id ?? category.id) === product.categoryId
+        (category) => (category._id ?? category.id) === product.categoryId
       )?.name ??
       "—"
     );
@@ -198,6 +194,7 @@ export default function ProductsPage() {
   function openAddModal() {
     setEditingId(null);
     setForm({ ...emptyForm });
+    setImagePreviewError(false);
     setError("");
     setModalOpen(true);
   }
@@ -216,6 +213,7 @@ export default function ProductsPage() {
       name: product.name,
       sku: product.sku,
       description: product.description ?? "",
+      image: product.image ?? "",
       purchasePrice: String(product.purchasePrice),
       sellingPrice: String(product.sellingPrice),
       quantity: String(product.quantity),
@@ -225,6 +223,7 @@ export default function ProductsPage() {
       supplierId: product.supplierId ?? "",
     });
 
+    setImagePreviewError(false);
     setError("");
     setModalOpen(true);
   }
@@ -264,6 +263,13 @@ export default function ProductsPage() {
       }
 
       await loadData();
+
+      if (selectedProduct && getProductId(selectedProduct) === id) {
+        setSelectedProduct({
+          ...selectedProduct,
+          isActive: newStatus,
+        });
+      }
     } catch (err) {
       alert(
         err instanceof Error
@@ -291,6 +297,10 @@ export default function ProductsPage() {
       const quantity = Number(form.quantity);
       const minStock = Number(form.minStock);
 
+      if (!form.name.trim() || !form.sku.trim() || !form.unit.trim()) {
+        throw new Error("Please complete all required fields");
+      }
+
       if (
         !Number.isFinite(purchasePrice) ||
         !Number.isFinite(sellingPrice) ||
@@ -311,10 +321,25 @@ export default function ProductsPage() {
         );
       }
 
+      const imageUrl = form.image.trim();
+
+      if (imageUrl) {
+        try {
+          const parsedUrl = new URL(imageUrl);
+
+          if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+            throw new Error();
+          }
+        } catch {
+          throw new Error("Please enter a valid image URL starting with https:// or http://");
+        }
+      }
+
       const payload = {
         name: form.name.trim(),
         sku: form.sku.trim(),
         description: form.description.trim(),
+        image: imageUrl || null,
         purchasePrice,
         sellingPrice,
         quantity,
@@ -347,6 +372,7 @@ export default function ProductsPage() {
       setModalOpen(false);
       setEditingId(null);
       setForm({ ...emptyForm });
+      setImagePreviewError(false);
 
       await loadData();
     } catch (err) {
@@ -537,11 +563,26 @@ export default function ProductsPage() {
                   return (
                     <tr key={id} className="transition hover:bg-slate-50">
                       <td className="whitespace-nowrap px-5 py-4">
-                        <div className="font-semibold text-slate-800">
-                          {product.name}
-                        </div>
-                        <div className="mt-1 text-xs text-slate-400">
-                          Min. stock: {product.minStock} {product.unit}
+                        <div className="flex items-center gap-3">
+                          {product.image ? (
+                            <img
+                              src={product.image}
+                              alt={product.name}
+                              className="h-11 w-11 rounded-lg border border-slate-200 object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                              <Package size={20} />
+                            </div>
+                          )}
+                          <div>
+                            <div className="font-semibold text-slate-800">
+                              {product.name}
+                            </div>
+                            <div className="mt-1 text-xs text-slate-400">
+                              Min. stock: {product.minStock} {product.unit}
+                            </div>
+                          </div>
                         </div>
                       </td>
 
@@ -673,9 +714,17 @@ export default function ProductsPage() {
 
             <div className="space-y-6 p-6">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
-                  <Package size={30} />
-                </div>
+                {selectedProduct.image ? (
+                  <img
+                    src={selectedProduct.image}
+                    alt={selectedProduct.name}
+                    className="h-20 w-20 rounded-xl border border-slate-200 object-cover"
+                  />
+                ) : (
+                  <div className="flex h-20 w-20 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                    <Package size={30} />
+                  </div>
+                )}
 
                 <div className="min-w-0 flex-1">
                   <h3 className="text-xl font-bold text-slate-800">
@@ -694,9 +743,7 @@ export default function ProductsPage() {
                         : "bg-green-50 text-green-700"
                     }`}
                   >
-                    {selectedProduct.isActive === false
-                      ? "Inactive"
-                      : "Active"}
+                    {selectedProduct.isActive === false ? "Inactive" : "Active"}
                   </span>
 
                   <span
@@ -709,18 +756,14 @@ export default function ProductsPage() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="rounded-xl bg-slate-50 p-4">
-                  <p className="text-xs font-medium text-slate-500">
-                    Category
-                  </p>
+                  <p className="text-xs font-medium text-slate-500">Category</p>
                   <p className="mt-2 font-semibold text-slate-800">
                     {getCategoryName(selectedProduct)}
                   </p>
                 </div>
 
                 <div className="rounded-xl bg-slate-50 p-4">
-                  <p className="text-xs font-medium text-slate-500">
-                    SKU
-                  </p>
+                  <p className="text-xs font-medium text-slate-500">SKU</p>
                   <p className="mt-2 font-semibold text-slate-800">
                     {selectedProduct.sku}
                   </p>
@@ -870,6 +913,42 @@ export default function ProductsPage() {
                       setForm({ ...form, sku: e.target.value })
                     }
                   />
+                </label>
+
+                {/* Product Image URL */}
+                <label className="space-y-1.5 text-sm font-medium text-slate-700 sm:col-span-2">
+                  Product Image URL
+                  <input
+                    type="url"
+                    placeholder="https://example.com/product-image.jpg"
+                    className={inputClass}
+                    value={form.image}
+                    onChange={(e) => {
+                      setForm({ ...form, image: e.target.value });
+                      setImagePreviewError(false);
+                    }}
+                  />
+
+                  <span className="block text-xs font-normal text-slate-400">
+                    Paste a direct image URL for this product. This field is optional.
+                  </span>
+
+                  {form.image.trim() && (
+                    <div className="mt-2">
+                      {imagePreviewError ? (
+                        <p className="text-xs text-red-500">
+                          Image preview could not be loaded. Check the URL.
+                        </p>
+                      ) : (
+                        <img
+                          src={form.image}
+                          alt="Product preview"
+                          className="h-28 w-28 rounded-lg border border-slate-200 object-cover"
+                          onError={() => setImagePreviewError(true)}
+                        />
+                      )}
+                    </div>
+                  )}
                 </label>
 
                 <label className="space-y-1.5 text-sm font-medium text-slate-700">

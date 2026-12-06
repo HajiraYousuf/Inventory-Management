@@ -24,6 +24,26 @@ type CartItem = {
   quantity: number;
 };
 
+type AuthResponse = {
+  user?: {
+    role?: string;
+    userId?: string;
+    id?: string;
+  };
+  data?: {
+    user?: {
+      role?: string;
+      userId?: string;
+      id?: string;
+    };
+  };
+  role?: string;
+  userId?: string;
+  success?: boolean;
+};
+
+type AuthStatus = "checking" | "allowed" | "denied";
+
 const formatPrice = (price: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -33,8 +53,80 @@ const formatPrice = (price: number) =>
 export default function ClientCartPage() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [authStatus, setAuthStatus] =
+    useState<AuthStatus>("checking");
 
+  // CHECK AUTHENTICATION
   useEffect(() => {
+    let active = true;
+
+    async function checkAuthentication() {
+      try {
+        const response = await fetch("/api/auth/me", {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        });
+
+        if (!active) return;
+
+        if (response.status === 401) {
+          window.location.replace(
+            "/login?returnUrl=%2Fcart"
+          );
+          return;
+        }
+
+        if (!response.ok) {
+          setAuthStatus("denied");
+          return;
+        }
+
+        const data: AuthResponse = await response.json();
+
+        const user =
+          data.user ??
+          data.data?.user;
+
+        const role = (
+          user?.role ??
+          data.role ??
+          ""
+        ).toUpperCase();
+
+        if (role !== "CLIENT") {
+          if (!role) {
+            window.location.replace(
+              "/login?returnUrl=%2Fcart"
+            );
+            return;
+          }
+
+          setAuthStatus("denied");
+          return;
+        }
+
+        setAuthStatus("allowed");
+      } catch (error: unknown) {
+        console.error("CART AUTH ERROR:", error);
+
+        if (active) {
+          setAuthStatus("denied");
+        }
+      }
+    }
+
+    checkAuthentication();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // LOAD CART ONLY AFTER CLIENT AUTHENTICATION
+  useEffect(() => {
+    if (authStatus !== "allowed") return;
+
     try {
       const savedCart = localStorage.getItem("client_cart");
 
@@ -42,75 +134,131 @@ export default function ClientCartPage() {
         const parsed: unknown = JSON.parse(savedCart);
 
         if (Array.isArray(parsed)) {
-          setCart(parsed as CartItem[]);
+          const validItems = parsed.filter(
+            (item): item is CartItem =>
+              typeof item === "object" &&
+              item !== null &&
+              typeof item.productId === "string" &&
+              typeof item.name === "string" &&
+              typeof item.price === "number" &&
+              typeof item.quantity === "number"
+          );
+
+          setCart(validItems);
         }
       }
-    } catch (error) {
+    } catch (error: unknown) {
       console.error("CART LOAD ERROR:", error);
       setCart([]);
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [authStatus]);
 
- 
+  // SAVE CART
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || authStatus !== "allowed") return;
 
     localStorage.setItem("client_cart", JSON.stringify(cart));
 
-    // Immediately notify the Navbar.
     window.dispatchEvent(new Event("cart-updated"));
-  }, [cart, loaded]);
+  }, [cart, loaded, authStatus]);
 
-
-  const updateQuantity = (productId: string, amount: number) => {
+  // UPDATE QUANTITY
+  const updateQuantity = (
+    productId: string,
+    amount: number
+  ) => {
     setCart((current) =>
-      current
-        .map((item) =>
-          item.productId === productId
-            ? {
-                ...item,
-                quantity: Math.max(1, item.quantity + amount),
-              }
-            : item
-        )
+      current.map((item) =>
+        item.productId === productId
+          ? {
+              ...item,
+              quantity: Math.max(
+                1,
+                item.quantity + amount
+              ),
+            }
+          : item
+      )
     );
   };
 
+  // REMOVE ITEM
   const removeItem = (productId: string) => {
     setCart((current) =>
-      current.filter((item) => item.productId !== productId)
+      current.filter(
+        (item) => item.productId !== productId
+      )
     );
   };
 
+  // CLEAR CART
   const clearCart = () => {
     setCart([]);
   };
 
   const subtotal = cart.reduce(
-    (total, item) => total + item.price * item.quantity,
+    (total, item) =>
+      total + item.price * item.quantity,
     0
   );
 
   const total = subtotal;
 
-  if (!loaded) {
+  // AUTHENTICATION / LOADING SCREEN
+  if (
+    authStatus === "checking" ||
+    (authStatus === "allowed" && !loaded)
+  ) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
           <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-[#101D35]" />
+
           <p className="mt-4 text-sm text-slate-500">
-            Loading your cart...
+            Verifying your account...
           </p>
         </div>
       </div>
     );
   }
 
+  // ACCESS DENIED
+  if (authStatus === "denied") {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center bg-[#F8FAFC] px-6">
+        <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+          <ShieldCheck
+            size={48}
+            className="mx-auto text-red-500"
+          />
+
+          <h1 className="mt-5 text-2xl font-bold text-[#101D35]">
+            Access Denied
+          </h1>
+
+          <p className="mt-3 text-sm leading-7 text-slate-500">
+            Your account does not have permission to access
+            the shopping cart. Only Client accounts can use
+            this page.
+          </p>
+
+          <Link
+            href="/"
+            className="mt-7 inline-flex items-center justify-center rounded-xl bg-[#101D35] px-6 py-3 font-bold text-white transition hover:bg-[#1b3155]"
+          >
+            Back to Home
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // CART PAGE
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
-      {/* Page Header */}
+      {/* PAGE HEADER */}
       <section className="bg-[#101D35] px-6 py-12">
         <div className="mx-auto max-w-7xl">
           <p className="text-xs font-bold uppercase tracking-[2px] text-[#D9A441]">
@@ -129,7 +277,7 @@ export default function ClientCartPage() {
 
       <div className="mx-auto max-w-7xl px-6 py-12">
         {cart.length === 0 ? (
-          /* Empty Cart */
+          /* EMPTY CART */
           <div className="rounded-3xl border border-slate-200 bg-white px-6 py-20 text-center shadow-sm">
             <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-slate-100 text-[#101D35]">
               <ShoppingCart size={38} />
@@ -140,8 +288,8 @@ export default function ClientCartPage() {
             </h2>
 
             <p className="mx-auto mt-3 max-w-md text-sm leading-7 text-slate-500">
-              You haven't added any products yet. Explore our collection
-              and find something you need.
+              You haven't added any products yet. Explore
+              our collection and find something you need.
             </p>
 
             <Link
@@ -155,17 +303,20 @@ export default function ClientCartPage() {
           </div>
         ) : (
           <>
+            {/* CART HEADER */}
             <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div>
                 <h2 className="text-xl font-bold text-[#101D35]">
                   Cart Items
                 </h2>
+
                 <p className="mt-1 text-sm text-slate-500">
                   {cart.length} different product(s) in your cart
                 </p>
               </div>
 
               <button
+                type="button"
                 onClick={clearCart}
                 className="inline-flex items-center gap-2 text-sm font-semibold text-red-600 transition hover:text-red-700"
               >
@@ -175,14 +326,14 @@ export default function ClientCartPage() {
             </div>
 
             <div className="grid items-start gap-8 lg:grid-cols-[1fr_360px]">
-              {/* Cart Items */}
+              {/* CART ITEMS */}
               <div className="space-y-4">
                 {cart.map((item) => (
                   <div
                     key={item.productId}
                     className="flex flex-col gap-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center"
                   >
-                    {/* Product Image */}
+                    {/* PRODUCT IMAGE */}
                     <div className="flex h-28 w-full shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-100 sm:w-28">
                       {item.image ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -200,7 +351,7 @@ export default function ClientCartPage() {
                       )}
                     </div>
 
-                    {/* Product Information */}
+                    {/* PRODUCT INFORMATION */}
                     <div className="min-w-0 flex-1">
                       <h3 className="text-lg font-bold text-[#101D35]">
                         {item.name}
@@ -213,15 +364,18 @@ export default function ClientCartPage() {
                       <p className="mt-2 text-sm text-slate-500">
                         Total:{" "}
                         <span className="font-bold text-[#101D35]">
-                          {formatPrice(item.price * item.quantity)}
+                          {formatPrice(
+                            item.price * item.quantity
+                          )}
                         </span>
                       </p>
                     </div>
 
-                    {/* Quantity Controls */}
+                    {/* QUANTITY CONTROLS */}
                     <div className="flex items-center justify-between gap-5 sm:flex-col sm:items-end">
                       <div className="flex items-center rounded-xl border border-slate-200">
                         <button
+                          type="button"
                           onClick={() =>
                             updateQuantity(item.productId, -1)
                           }
@@ -237,6 +391,7 @@ export default function ClientCartPage() {
                         </span>
 
                         <button
+                          type="button"
                           onClick={() =>
                             updateQuantity(item.productId, 1)
                           }
@@ -248,7 +403,10 @@ export default function ClientCartPage() {
                       </div>
 
                       <button
-                        onClick={() => removeItem(item.productId)}
+                        type="button"
+                        onClick={() =>
+                          removeItem(item.productId)
+                        }
                         className="flex items-center gap-1.5 text-xs font-semibold text-red-500 transition hover:text-red-700"
                       >
                         <Trash2 size={15} />
@@ -267,7 +425,7 @@ export default function ClientCartPage() {
                 </Link>
               </div>
 
-              {/* Order Summary */}
+              {/* ORDER SUMMARY */}
               <aside className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:sticky lg:top-24">
                 <h2 className="text-xl font-bold text-[#101D35]">
                   Order Summary
@@ -276,15 +434,24 @@ export default function ClientCartPage() {
                 <div className="mt-7 space-y-4">
                   <div className="flex justify-between text-sm">
                     <span className="text-slate-500">
-                      Items ({cart.reduce((sum, item) => sum + item.quantity, 0)})
+                      Items (
+                      {cart.reduce(
+                        (sum, item) => sum + item.quantity,
+                        0
+                      )}
+                      )
                     </span>
+
                     <span className="font-semibold text-[#101D35]">
                       {formatPrice(subtotal)}
                     </span>
                   </div>
 
                   <div className="flex justify-between text-sm">
-                    <span className="text-slate-500">Shipping</span>
+                    <span className="text-slate-500">
+                      Shipping
+                    </span>
+
                     <span className="font-semibold text-emerald-600">
                       Calculated later
                     </span>
@@ -295,6 +462,7 @@ export default function ClientCartPage() {
                       <span className="font-bold text-[#101D35]">
                         Subtotal
                       </span>
+
                       <span className="text-2xl font-extrabold text-[#101D35]">
                         {formatPrice(total)}
                       </span>
@@ -316,13 +484,18 @@ export default function ClientCartPage() {
                       size={19}
                       className="text-[#D9A441]"
                     />
+
                     <p className="text-xs text-slate-500">
                       Secure order processing
                     </p>
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <Truck size={19} className="text-[#D9A441]" />
+                    <Truck
+                      size={19}
+                      className="text-[#D9A441]"
+                    />
+
                     <p className="text-xs text-slate-500">
                       Order status updates
                     </p>

@@ -4,27 +4,15 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Package,
   ShoppingBag,
   Clock,
   CreditCard,
   RefreshCw,
-  AlertTriangle,
   ArrowRight,
   TrendingUp,
   Loader2,
   ClipboardList,
 } from "lucide-react";
-
-interface SupplierProduct {
-  _id?: string;
-  id?: string;
-  name: string;
-  sku: string;
-  quantity: number;
-  minStock: number;
-  isActive: boolean;
-}
 
 interface SupplierOrder {
   _id?: string;
@@ -59,19 +47,17 @@ interface SupplierPayment {
 }
 
 interface DashboardStats {
-  totalProducts: number;
   totalOrders: number;
   pendingOrders: number;
+  completedOrders: number;
   totalPayments: number;
-  lowStockProducts: number;
 }
 
 const initialStats: DashboardStats = {
-  totalProducts: 0,
   totalOrders: 0,
   pendingOrders: 0,
+  completedOrders: 0,
   totalPayments: 0,
-  lowStockProducts: 0,
 };
 
 function extractArray<T>(data: unknown, key: string): T[] {
@@ -117,6 +103,7 @@ function getStatusClass(status: string): string {
   switch (status.toUpperCase()) {
     case "COMPLETED":
     case "APPROVED":
+    case "RECEIVED":
     case "PAID":
       return "bg-green-100 text-green-700";
 
@@ -135,9 +122,7 @@ function getStatusClass(status: string): string {
 
 export default function SupplierDashboardPage() {
   const [stats, setStats] = useState<DashboardStats>(initialStats);
-  const [products, setProducts] = useState<SupplierProduct[]>([]);
   const [orders, setOrders] = useState<SupplierOrder[]>([]);
-  const [payments, setPayments] = useState<SupplierPayment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -146,11 +131,7 @@ export default function SupplierDashboardPage() {
       setLoading(true);
       setError("");
 
-      const [productsRes, ordersRes, paymentsRes] = await Promise.all([
-        fetch("/api/products", {
-          cache: "no-store",
-          credentials: "include",
-        }),
+      const [ordersRes, paymentsRes] = await Promise.all([
         fetch("/api/purchases", {
           cache: "no-store",
           credentials: "include",
@@ -161,10 +142,6 @@ export default function SupplierDashboardPage() {
         }),
       ]);
 
-      if (!productsRes.ok) {
-        throw new Error("Unable to load supplier products.");
-      }
-
       if (!ordersRes.ok) {
         throw new Error("Unable to load supplier orders.");
       }
@@ -173,20 +150,11 @@ export default function SupplierDashboardPage() {
         throw new Error("Unable to load supplier payments.");
       }
 
-      const [productsData, ordersData, paymentsData]: [
-        unknown,
-        unknown,
-        unknown
-      ] = await Promise.all([
-        productsRes.json(),
-        ordersRes.json(),
-        paymentsRes.json(),
-      ]);
-
-      const productList = extractArray<SupplierProduct>(
-        productsData,
-        "products"
-      );
+      const [ordersData, paymentsData]: [unknown, unknown] =
+        await Promise.all([
+          ordersRes.json(),
+          paymentsRes.json(),
+        ]);
 
       const orderList = extractArray<SupplierOrder>(
         ordersData,
@@ -198,23 +166,12 @@ export default function SupplierDashboardPage() {
         "payments"
       );
 
-      const activeProducts = productList.filter(
-        (product) => product.isActive === true
-      );
-
-      const lowStock = activeProducts.filter((product) => {
-        const quantity = Number(product.quantity);
-        const minStock = Number(product.minStock);
-
-        return (
-          Number.isFinite(quantity) &&
-          Number.isFinite(minStock) &&
-          quantity <= minStock
-        );
-      });
-
       const pending = orderList.filter(
         (order) => order.status?.toUpperCase() === "PENDING"
+      );
+
+      const completed = orderList.filter(
+        (order) => order.status?.toUpperCase() === "RECEIVED"
       );
 
       const completedPayments = paymentList.filter(
@@ -226,16 +183,13 @@ export default function SupplierDashboardPage() {
         0
       );
 
-      setProducts(activeProducts);
       setOrders(orderList);
-      setPayments(paymentList);
 
       setStats({
-        totalProducts: activeProducts.length,
         totalOrders: orderList.length,
         pendingOrders: pending.length,
+        completedOrders: completed.length,
         totalPayments,
-        lowStockProducts: lowStock.length,
       });
     } catch (err) {
       console.error("SUPPLIER DASHBOARD ERROR:", err);
@@ -268,25 +222,11 @@ export default function SupplierDashboardPage() {
     })
     .slice(0, 5);
 
-  const lowStockProducts = products
-    .filter(
-      (product) =>
-        Number(product.quantity) <= Number(product.minStock)
-    )
-    .slice(0, 5);
-
   const cards = [
-    {
-      title: "Total Products",
-      value: stats.totalProducts,
-      description: "Active assigned products",
-      icon: Package,
-      color: "bg-purple-100 text-purple-700",
-    },
     {
       title: "Total Orders",
       value: stats.totalOrders,
-      description: "Your purchase orders",
+      description: "Your supply orders",
       icon: ShoppingBag,
       color: "bg-blue-100 text-blue-700",
     },
@@ -296,6 +236,13 @@ export default function SupplierDashboardPage() {
       description: "Orders awaiting review",
       icon: Clock,
       color: "bg-amber-100 text-amber-700",
+    },
+    {
+      title: "Completed Orders",
+      value: stats.completedOrders,
+      description: "Successfully received orders",
+      icon: ClipboardList,
+      color: "bg-purple-100 text-purple-700",
     },
     {
       title: "Total Payments",
@@ -320,7 +267,7 @@ export default function SupplierDashboardPage() {
           </h1>
 
           <p className="mt-1 text-sm text-gray-500">
-            Monitor your products, orders and payments.
+            Monitor your orders and payments.
           </p>
         </div>
 
@@ -453,7 +400,10 @@ export default function SupplierDashboardPage() {
                     colSpan={4}
                     className="px-5 py-10 text-center text-gray-500"
                   >
-                    <ClipboardList className="mx-auto mb-2 text-gray-300" size={28} />
+                    <ClipboardList
+                      className="mx-auto mb-2 text-gray-300"
+                      size={28}
+                    />
                     No orders found.
                   </td>
                 </tr>
@@ -489,76 +439,6 @@ export default function SupplierDashboardPage() {
               )}
             </tbody>
           </table>
-        </div>
-      </section>
-
-      {/* Low Stock */}
-      <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between gap-3 border-b border-gray-100 p-5">
-          <div>
-            <h2 className="font-bold text-gray-900">
-              Low Stock Products
-            </h2>
-
-            <p className="mt-1 text-sm text-gray-500">
-              Products that need attention
-            </p>
-          </div>
-
-          <Link
-            href="/supplier/products"
-            className="text-sm font-semibold text-[#741F35] hover:underline"
-          >
-            View products
-          </Link>
-        </div>
-
-        <div className="divide-y divide-gray-100">
-          {loading ? (
-            <div className="p-6 text-center text-sm text-gray-400">
-              Loading products...
-            </div>
-          ) : lowStockProducts.length === 0 ? (
-            <div className="p-8 text-center">
-              <Package className="mx-auto mb-2 text-gray-300" size={30} />
-              <p className="text-sm text-gray-500">
-                No low stock products.
-              </p>
-            </div>
-          ) : (
-            lowStockProducts.map((product, index) => (
-              <div
-                key={product.id || product._id || `product-${index}`}
-                className="flex items-center justify-between gap-3 p-4"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="rounded-lg bg-amber-50 p-2 text-amber-600">
-                    <AlertTriangle size={18} />
-                  </div>
-
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-gray-900">
-                      {product.name}
-                    </p>
-
-                    <p className="text-xs text-gray-500">
-                      SKU: {product.sku}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="shrink-0 text-right">
-                  <p className="text-sm font-bold text-red-600">
-                    {product.quantity} { "units" }
-                  </p>
-
-                  <p className="text-xs text-gray-500">
-                    Minimum: {product.minStock}
-                  </p>
-                </div>
-              </div>
-            ))
-          )}
         </div>
       </section>
 
