@@ -46,21 +46,33 @@ export default function LoginPage() {
         return;
       }
 
-      const role = data.user?.role;
 
-      if (role === "ADMIN") {
-        router.push("/admin/dashboard");
-      } else if (role === "SUPPLIER") {
-        router.push("/supplier/dashboard");
-      } else if (role === "CLIENT") {
-        router.push("/client");
-      } else {
-        setError("Account role-ka lama aqoonsan.");
-        setLoading(false);
-        return;
-      }
+    const role = data.user?.role;
 
-      router.refresh();
+    if (role === "ADMIN") {
+      router.replace("/admin/dashboard");
+    } else if (role === "SUPPLIER") {
+      router.replace("/supplier/dashboard");
+    } else if (role === "CLIENT") {
+      const params = new URLSearchParams(window.location.search);
+      const returnUrl = params.get("returnUrl");
+
+      // Only allow internal client portal URLs.
+      const safeReturnUrl =
+        returnUrl &&
+        returnUrl.startsWith("/client/") &&
+        !returnUrl.startsWith("//")
+          ? returnUrl
+          : "/client";
+
+      router.replace(safeReturnUrl);
+    } else {
+      setError("Account role-ka lama aqoonsan.");
+      setLoading(false);
+      return;
+    }
+
+    router.refresh();
     } catch {
       setError("Network error ayaa dhacay. Fadlan mar kale isku day.");
       setLoading(false);

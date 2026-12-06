@@ -6,16 +6,34 @@ import { getAuthUser } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
 import { notifyAdmins, notifyUser } from "@/lib/notifications";
 
+
 export async function GET() {
   try {
     const auth = await getAuthUser();
-    if (!auth) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-    if (auth.role !== "ADMIN") {
-      return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+
+    if (!auth) {
+      return NextResponse.json(
+        { message: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    if (!["ADMIN", "CLIENT"].includes(auth.role ?? "")) {
+      return NextResponse.json(
+        { message: "Forbidden" },
+        { status: 403 }
+      );
     }
 
     const db = await getDatabase();
+
+    const filter =
+      auth.role === "CLIENT"
+        ? { userId: new ObjectId(auth.userId) }
+        : {};
+
     const clients = await db.collection("clients").aggregate([
+      { $match: filter },
       {
         $lookup: {
           from: "users",
@@ -27,24 +45,48 @@ export async function GET() {
       { $unwind: "$user" },
       {
         $project: {
-          address: 1,
+          _id: 1,
           userId: 1,
+          address: 1,
           createdAt: 1,
+          updatedAt: 1,
+          "user._id": 1,
           "user.fullName": 1,
           "user.email": 1,
           "user.phone": 1,
+          "user.role": 1,
           "user.isActive": 1,
         },
       },
       { $sort: { createdAt: -1 } },
     ]).toArray();
 
-    return NextResponse.json(clients);
+    const result = clients.map((client) => ({
+      ...client,
+      id: client._id.toString(),
+      userId: client.userId.toString(),
+      user: {
+        ...client.user,
+        id: client.user._id.toString(),
+      },
+    }));
+
+    // Client wuxuu helayaa hal profile oo isaga u gaar ah
+    if (auth.role === "CLIENT") {
+      return NextResponse.json(result[0] ?? null);
+    }
+
+    return NextResponse.json(result);
   } catch (error) {
-    console.error(error);
-    return NextResponse.json({ message: "Failed to fetch clients" }, { status: 500 });
+    console.error("GET CLIENTS ERROR:", error);
+
+    return NextResponse.json(
+      { message: "Failed to fetch clients" },
+      { status: 500 }
+    );
   }
 }
+
 
 export async function POST(req: NextRequest) {
   try {

@@ -1,49 +1,102 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { ObjectId, Double, Int32 } from "mongodb";
+import {
+  ObjectId,
+  Double,
+  Int32,
+  type Document,
+} from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
 import { getAuthUser } from "@/lib/auth";
-import { notifyAdmins, notifyUser } from "@/lib/notifications";
+import { notifyAdmins } from "@/lib/notifications";
 
-// GET ALL PRODUCTS
+// GET PRODUCTS
+// Guests and Clients can see active products.
+// Admin can see all products, including inactive ones.
 export async function GET(req: NextRequest) {
   try {
     const user = await getAuthUser();
 
-    if (!user) {
-      return NextResponse.json(
-        { message: "Unauthorized" },
-        { status: 401 }
-      );
-    }
-
     const search = req.nextUrl.searchParams.get("search")?.trim();
-
     const db = await getDatabase();
 
-    const filter = search
-      ? {
-          $or: [
-            { name: { $regex: search, $options: "i" } },
-            { sku: { $regex: search, $options: "i" } },
-          ],
-        }
-      : {};
+    const conditions: Document[] = [];
+
+    // Only Admin can view inactive products.
+    if (user?.role !== "ADMIN") {
+      conditions.push({ isActive: true });
+    }
+
+    if (search) {
+      conditions.push({
+        $or: [
+          { name: { $regex: search, $options: "i" } },
+          { sku: { $regex: search, $options: "i" } },
+        ],
+      });
+    }
+
+    const filter: Document =
+      conditions.length > 0 ? { $and: conditions } : {};
 
     const products = await db
       .collection("products")
-      .find(filter)
-      .sort({ createdAt: -1 })
+      .aggregate([
+        { $match: filter },
+        {
+          $lookup: {
+            from: "categories",
+            localField: "categoryId",
+            foreignField: "_id",
+            as: "category",
+          },
+        },
+        {
+          $unwind: {
+            path: "$category",
+            preserveNullAndEmptyArrays: true,
+          },
+        },
+        { $sort: { createdAt: -1 } },
+        {
+          $project: {
+            _id: 1,
+            name: 1,
+            sku: 1,
+            description: 1,
+            image: 1,
+            purchasePrice: 1,
+            sellingPrice: 1,
+            quantity: 1,
+            minStock: 1,
+            unit: 1,
+            isActive: 1,
+            categoryId: 1,
+            supplierId: 1,
+            createdAt: 1,
+            updatedAt: 1,
+            categoryName: "$category.name",
+            category: {
+              _id: "$category._id",
+              name: "$category.name",
+            },
+          },
+        },
+      ])
       .toArray();
 
-    const formattedProducts = products.map((item) => {
-      const { _id, ...rest } = item;
-
-      return {
-        ...rest,
-        id: _id.toString(),
-      };
-    });
+    const formattedProducts = products.map((item) => ({
+      ...item,
+      id: item._id.toString(),
+      categoryId: item.categoryId?.toString() ?? null,
+      supplierId: item.supplierId?.toString() ?? null,
+      category: item.category?._id
+        ? {
+            id: item.category._id.toString(),
+            name: item.category.name,
+          }
+        : null,
+    }));
 
     return NextResponse.json(formattedProducts);
   } catch (error) {
@@ -56,7 +109,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// CREATE PRODUCT
+// CREATE PRODUCT - ADMIN ONLY
 export async function POST(req: NextRequest) {
   try {
     const user = await getAuthUser();
@@ -80,7 +133,6 @@ export async function POST(req: NextRequest) {
     const quantity = Number(body.quantity);
     const minStock = Number(body.minStock ?? 5);
 
-    // Validate required fields
     if (
       !name ||
       !sku ||
@@ -93,7 +145,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Validate prices and stock
     if (
       !Number.isFinite(purchasePrice) ||
       !Number.isFinite(sellingPrice) ||
@@ -111,10 +162,8 @@ export async function POST(req: NextRequest) {
     }
 
     const db = await getDatabase();
-
     const products = db.collection("products");
 
-    // Check category
     const category = await db.collection("categories").findOne({
       _id: new ObjectId(categoryId),
       isActive: true,
@@ -127,7 +176,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Check duplicate SKU
     const duplicate = await products.findOne({ sku });
 
     if (duplicate) {
@@ -137,91 +185,38 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Check supplier
-    let supplierObjectId: ObjectId | null = null;
-
-    if (body.supplierId) {
-      const supplierId = String(body.supplierId);
-
-      if (!ObjectId.isValid(supplierId)) {
-        return NextResponse.json(
-          { message: "Invalid supplier ID" },
-          { status: 400 }
-        );
-      }
-
-      supplierObjectId = new ObjectId(supplierId);
-
-      const supplier = await db.collection("suppliers").findOne({
-        _id: supplierObjectId,
-      });
-
-      if (!supplier) {
-        return NextResponse.json(
-          { message: "Supplier not found" },
-          { status: 404 }
-        );
-      }
-    }
-
     const now = new Date();
     const productId = new ObjectId();
 
-    // Insert product using correct BSON types
     await products.insertOne({
       _id: productId,
       name,
       sku,
-
       description:
         typeof body.description === "string"
           ? body.description.trim() || null
           : null,
-
       image:
         typeof body.image === "string"
           ? body.image.trim() || null
           : null,
-
       purchasePrice: new Double(purchasePrice),
       sellingPrice: new Double(sellingPrice),
-
       quantity: new Int32(quantity),
       minStock: new Int32(minStock),
-
       unit,
       isActive: true,
-
       categoryId: new ObjectId(categoryId),
-      supplierId: supplierObjectId,
-
       createdAt: now,
       updatedAt: now,
     });
 
-    // Notify admins
     await notifyAdmins(db, {
       title: "New Product Added",
       message: `A new product "${name}" (SKU: ${sku}) has been added.`,
       type: "PRODUCT",
     });
 
-    // Notify assigned supplier
-    if (supplierObjectId) {
-      const supplier = await db.collection("suppliers").findOne({
-        _id: supplierObjectId,
-      });
-
-      if (supplier?.userId instanceof ObjectId) {
-        await notifyUser(db, supplier.userId, {
-          title: "New Product Assigned",
-          message: `The product "${name}" has been assigned to you as a supplier.`,
-          type: "PRODUCT",
-        });
-      }
-    }
-
-    // Low stock notification
     if (quantity <= minStock) {
       await notifyAdmins(db, {
         title: "Low Stock Alert",
@@ -229,6 +224,7 @@ export async function POST(req: NextRequest) {
         type: "LOW_STOCK",
       });
     }
+
     return NextResponse.json(
       {
         success: true,
