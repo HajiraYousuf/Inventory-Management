@@ -1,197 +1,190 @@
 # 📦 Inventory Management System
 
-\<p align="center">
-&#x20; \<strong>A Modern, Role-Based Inventory Management Platform\</strong>
-&#x20; \<br />
-&#x20; Manage products, monitor stock, process purchases and sales, and track payments — all in one place.
-\</p>
+<div align="center">
 
-\<p align="center">
-&#x20; \<img src="[https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge\&logo=next.js)" alt="Next.js" />
-&#x20; \<img src="[https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge\&logo=react)" alt="React" />
-&#x20; \<img src="[https://img.shields.io/badge/TypeScript-Ready-3178C6?style=for-the-badge&logo=typescript](https://img.shields.io/badge/TypeScript-Ready-3178C6?style=for-the-badge\&logo=typescript)" alt="TypeScript" />
-&#x20; \<img src="[https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=for-the-badge&logo=tailwindcss](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=for-the-badge\&logo=tailwindcss)" alt="Tailwind CSS" />
-&#x20; \<img src="[https://img.shields.io/badge/MongoDB-Database-47A248?style=for-the-badge&logo=mongodb](https://img.shields.io/badge/MongoDB-Database-47A248?style=for-the-badge\&logo=mongodb)" alt="MongoDB" />
-\</p>
+### Smart Inventory. Better Business Management.
+
+A modern full-stack inventory management platform built to simplify products, stock, purchases, sales, orders, and payments.
+
+<br/>
+
+![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js)
+![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react)
+![TypeScript](https://img.shields.io/badge/TypeScript-Ready-3178C6?style=for-the-badge&logo=typescript)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=for-the-badge&logo=tailwindcss)
+![MongoDB](https://img.shields.io/badge/MongoDB-Database-47A248?style=for-the-badge&logo=mongodb)
+
+</div>
 
 ---
 
-## ✨ Overview
+## ✨ About the Project
 
-The **Inventory Management System** is a modern web application designed to simplify inventory operations and improve the way businesses manage their products, suppliers, customers, purchases, sales, and payments.
+The **Inventory Management System** is a modern web-based platform designed to help businesses manage their inventory and daily operations efficiently.
 
-The platform provides separate dashboards and dedicated functionality for three user roles: **Admin, Supplier, and Client**.
+It provides a centralized environment where administrators, suppliers, and clients can access dedicated dashboards and perform their respective activities.
 
-With a clean interface, organized workflows, and centralized data management, the system helps businesses maintain accurate stock records, manage transactions, and monitor their operations efficiently.
+From product management and stock monitoring to purchases, sales, orders, and payments, the system brings essential business operations together in one organized platform.
 
-## 🖥️ Application Screenshots
+## 🖥️ Application Preview
 
-Explore the different sections of the application.
+Explore the application's interface and dashboards.
 
 ### 👨‍💼 Admin Dashboard
 
-The central management area for monitoring business activities and managing the system.
+The administrative workspace provides centralized control over products, purchases, sales, inventory, users, and payments.
 
-|  Dashboard Overview |    Product Management   |
-| :-----------------: | :---------------------: |
-|                     |                         |
-| **Admin Dashboard** | **Products Management** |
-
-| Purchase Management | Payment Management |
-| :-----------------: | :----------------: |
-|                     |                    |
-|    **Purchases**    |    **Payments**    |
+<table>
+<tr>
+<td width="50%">
+<h4 align="center">Dashboard Overview</h4>
+<img src="public/screenshots/admin-dashboard.png" width="100%" alt="Admin Dashboard"/>
+</td>
+<td width="50%">
+<h4 align="center">Product Management</h4>
+<img src="public/screenshots/admin-products.png" width="100%" alt="Admin Products"/>
+</td>
+</tr>
+<tr>
+<td width="50%">
+<h4 align="center">Purchase Management</h4>
+<img src="public/screenshots/admin-purchases.png" width="100%" alt="Admin Purchases"/>
+</td>
+<td width="50%">
+<h4 align="center">Payment Management</h4>
+<img src="public/screenshots/admin-payments.png" width="100%" alt="Admin Payments"/>
+</td>
+</tr>
+</table>
 
 ### 🏭 Supplier Dashboard
 
-A dedicated workspace for suppliers to view their activities and manage orders.
+A dedicated supplier workspace for accessing supplier activities and order information.
 
-|   Supplier Dashboard  |   Supplier Orders   |
-| :-------------------: | :-----------------: |
-|                       |                     |
-| **Supplier Overview** | **Supplier Orders** |
+<table>
+<tr>
+<td width="50%">
+<h4 align="center">Supplier Overview</h4>
+<img src="public/screenshots/supplier-dashboard.png" width="100%" alt="Supplier Dashboard"/>
+</td>
+<td width="50%">
+<h4 align="center">Supplier Orders</h4>
+<img src="public/screenshots/supplier-orders.png" width="100%" alt="Supplier Orders"/>
+</td>
+</tr>
+</table>
 
 ### 🛒 Client Dashboard
 
-A customer-facing interface for exploring available products and reviewing payment information.
+A customer-facing experience for exploring products and reviewing payment information.
 
-|   Client Home   |   Client Payments   |
-| :-------------: | :-----------------: |
-|                 |                     |
-| **Client Home** | **Client Payments** |
+<table>
+<tr>
+<td width="50%">
+<h4 align="center">Client Home</h4>
+<img src="public/screenshots/client-home.png" width="100%" alt="Client Home"/>
+</td>
+<td width="50%">
+<h4 align="center">Client Payments</h4>
+<img src="public/screenshots/client-payments.png" width="100%" alt="Client Payments"/>
+</td>
+</tr>
+</table>
 
 ---
 
-## 🚀 Key Features
+## 🚀 Features
 
-### 📊 Dashboard & Analytics
-
-- Dedicated dashboards for different user roles.
-- Overview of important business activities.
-- Quick access to frequently used sections.
-- Organized presentation of operational information.
+### 📊 Dashboard & Overview
+- Dedicated dashboards for Admin, Supplier, and Client.
+- Organized business information.
+- Quick navigation to important features.
+- Role-specific application interfaces.
 
 ### 📦 Product Management
-
-- Add, edit, and manage products.
-- Assign unique product SKUs.
-- Manage product categories.
+- Create, update, and manage products.
+- Assign product categories.
+- Manage product SKUs and descriptions.
 - Set purchase and selling prices.
 - Track product quantities.
-- Manage product images.
-- Activate or deactivate products.
-- Monitor stock availability.
+- Add product image URLs.
+- Activate and deactivate products.
 
 ### 🏷️ Inventory Management
-
-- Monitor available stock quantities.
+- Monitor available stock.
 - Track stock movements.
 - Identify low-stock products.
-- Keep inventory records updated through transactions.
+- Update inventory through purchase and sales operations.
 
 ### 🛍️ Purchase Management
-
-- Record purchases from suppliers.
+- Record supplier purchases.
 - Manage purchase items and quantities.
 - Track purchase payment information.
-- Update inventory when purchases are recorded.
+- Increase inventory when purchases are recorded.
 
-### 💰 Sales Management
-
+### 💰 Sales & Orders
 - Record customer sales.
-- Support online customer orders and admin-managed sales.
+- Support online client orders.
+- Allow administrators to record manual sales.
 - Track sold products and quantities.
 - Update stock after successful sales.
 
 ### 💳 Payment Management
-
-- Record payment transactions.
+- Record purchase and sales payments.
 - Track payment amounts and statuses.
-- Connect payments with relevant purchases and sales.
 - Maintain transaction records.
+- View payment information according to user roles.
 
 ### 👥 User Management
-
 - Manage system users.
-- Support role-based access.
+- Support Admin, Supplier, and Client roles.
 - Manage supplier and client accounts.
-- Control user account status.
+- Control account activation status.
 
-### 🔐 Authentication & Authorization
-
-- Secure login and registration workflows.
-- Role-based access control.
-- Protected application pages and API routes.
-- Session-based authentication using secure cookies.
+### 🔐 Authentication & Security
+- User login and registration.
+- Role-based authorization.
+- Protected pages and API routes.
+- Password hashing.
+- Secure session cookies.
 
 ---
 
 ## 👤 User Roles
 
-The system is organized around three main roles.
-
-| Role         | Responsibilities                                                                                             |
-| :----------- | :----------------------------------------------------------------------------------------------------------- |
-| **Admin**    | Manages products, categories, users, suppliers, clients, purchases, sales, inventory, payments, and reports. |
-| **Supplier** | Accesses a dedicated dashboard and views relevant supplier orders and activities.                            |
-| **Client**   | Explores available products, places orders, and reviews order and payment information.                       |
-
-### Admin
-
-The administrator has access to the main management features and oversees the overall business operations.
-
-### Supplier
-
-Suppliers have their own accounts and a dedicated workspace for accessing supplier-related information.
-
-### Client
-
-Clients can access the customer-facing area, explore products, place orders, and review their payment information.
+| Role | Access & Responsibilities |
+|---|---|
+| **Admin** | Manages products, categories, suppliers, clients, purchases, sales, inventory, payments, users, and reports. |
+| **Supplier** | Accesses a dedicated dashboard and views supplier-related orders and activities. |
+| **Client** | Explores products, places orders, and reviews order and payment information. |
 
 ---
 
 ## 🛠️ Technology Stack
 
-The project is built using modern web development technologies.
-
-| Technology                 | Purpose                              |
-| :------------------------- | :----------------------------------- |
-| **Next.js 16**             | Full-stack React framework           |
-| **React 19**               | User interface development           |
-| **TypeScript**             | Type-safe application development    |
-| **Tailwind CSS 4**         | Responsive UI styling                |
-| **MongoDB**                | NoSQL database                       |
-| **MongoDB Node.js Driver** | Database operations                  |
-| **Prisma ORM**             | Database tooling and schema workflow |
-| **JWT**                    | Authentication tokens                |
-| **bcryptjs**               | Password hashing                     |
-| **Zod**                    | Data validation                      |
-| **Lucide React**           | Interface icons                      |
+| Technology | Usage |
+|---|---|
+| Next.js 16 | Full-stack web application |
+| React 19 | User interface |
+| TypeScript | Type-safe development |
+| Tailwind CSS 4 | Styling and responsive design |
+| MongoDB | Database |
+| MongoDB Node.js Driver | Database operations |
+| Prisma ORM | Database tooling and schema workflow |
+| JWT | Authentication |
+| bcryptjs | Password hashing |
+| Zod | Data validation |
+| Lucide React | Icons |
 
 ---
 
-## 🏗️ Project Architecture
-
-The application follows a structured Next.js App Router architecture.
+## 🏗️ Project Structure
 
 ```text
 inventory-management/
 │
 ├── app/
 │   ├── admin/
-│   │   ├── dashboard/
-│   │   ├── products/
-│   │   ├── categories/
-│   │   ├── clients/
-│   │   ├── suppliers/
-│   │   ├── purchases/
-│   │   ├── sales/
-│   │   ├── inventory/
-│   │   ├── payments/
-│   │   ├── reports/
-│   │   ├── settings/
-│   │   └── users/
-│   │
 │   ├── supplier/
 │   ├── client/
 │   ├── api/
@@ -208,51 +201,54 @@ inventory-management/
 ├── prisma/
 ├── public/
 │   └── screenshots/
+│       ├── admin-dashboard.png
+│       ├── admin-products.png
+│       ├── admin-purchases.png
+│       ├── admin-payments.png
+│       ├── supplier-dashboard.png
+│       ├── supplier-orders.png
+│       ├── client-payments.png
+│       └── client-home.png
 │
 ├── scripts/
-├── .env
 ├── package.json
 └── README.md
 ```
 
-*Note: This is a high-level overview of the project structure.*
-
 ---
 
-## ⚙️ Getting Started
+## ⚙️ Installation & Setup
 
-Follow these steps to run the project locally.
+### Prerequisites
 
-### 1. Prerequisites
-
-Make sure you have installed:
+Before running the application, install:
 
 - [Node.js](https://nodejs.org/)
 - [MongoDB Community Server](https://www.mongodb.com/try/download/community)
 - [Git](https://git-scm.com/)
-- A code editor such as [Visual Studio Code](https://code.visualstudio.com/)
+- [Visual Studio Code](https://code.visualstudio.com/)
 
-### 2. Clone the Repository
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/HajiraYousuf/inventory-management.git
 ```
 
-### 3. Navigate to the Project
+### 2. Open the Project
 
 ```bash
 cd inventory-management
 ```
 
-### 4. Install Dependencies
+### 3. Install Dependencies
 
 ```bash
 npm install
 ```
 
-### 5. Configure Environment Variables
+### 4. Configure Environment Variables
 
-Create a `.env` file in the project root.
+Create a `.env` file in the root directory.
 
 ```env
 DATABASE_URL="mongodb://localhost:27017/inventory_db?directConnection=true"
@@ -260,19 +256,19 @@ DATABASE_URL="mongodb://localhost:27017/inventory_db?directConnection=true"
 JWT_SECRET="your_secure_secret_key"
 ```
 
-Replace the example secret with a strong private value. Use the exact environment variable names expected by your application.
+Use your own secure JWT secret. Never upload your actual `.env` file or private credentials to GitHub.
 
-### 6. Start MongoDB
+### 5. Start MongoDB
 
-Make sure your local MongoDB service is running before starting the application.
+Make sure your MongoDB service is running.
 
-### 7. Run the Development Server
+### 6. Start the Development Server
 
 ```bash
 npm run dev
 ```
 
-### 8. Open the Application
+### 7. Open in Browser
 
 Visit:
 
@@ -282,79 +278,86 @@ http://localhost:3000
 
 ---
 
-## 🗄️ Database
+## 🗄️ Database Collections
 
-The application uses **MongoDB** to store and manage its operational data.
+MongoDB stores the application's main operational data.
 
-Main database collections include:
-
-| Collection        | Description                   |
-| :---------------- | :---------------------------- |
-| `users`           | User accounts and roles       |
-| `categories`      | Product categories            |
-| `products`        | Product information and stock |
-| `suppliers`       | Supplier records              |
-| `clients`         | Client records                |
-| `purchases`       | Purchase transactions         |
-| `purchase_items`  | Individual purchased products |
-| `sales`           | Sales transactions            |
-| `sale_items`      | Individual sold products      |
-| `stock_movements` | Inventory movement history    |
-| `payments`        | Payment transactions          |
-| `notifications`   | System notifications          |
+| Collection | Description |
+|---|---|
+| `users` | User accounts and roles |
+| `categories` | Product categories |
+| `products` | Products and stock information |
+| `suppliers` | Supplier records |
+| `clients` | Client records |
+| `purchases` | Purchase transactions |
+| `purchase_items` | Purchased product details |
+| `sales` | Sales transactions |
+| `sale_items` | Sold product details |
+| `stock_movements` | Inventory movement history |
+| `payments` | Payment transactions |
+| `notifications` | System notifications |
 
 ---
 
-## 🔄 Core Business Workflow
+## 🔄 Business Workflow
 
-The application connects the main inventory operations into one workflow.
+The system connects inventory operations through an organized workflow:
 
-1. **Product Setup** — Admin creates products and assigns categories.
+1. **Product Setup** — Admin creates products and categories.
 2. **Purchasing** — Admin records purchases from suppliers.
-3. **Stock Updates** — Recorded purchases increase available inventory.
+3. **Inventory Updates** — Purchase transactions increase stock.
 4. **Customer Orders** — Clients can place orders through the application.
-5. **Sales Processing** — Admin can also record sales manually.
-6. **Payment Tracking** — Payments are recorded and associated with transactions.
-7. **Inventory Monitoring** — Stock quantities and movements can be monitored.
+5. **Sales Processing** — Admin can record manual customer sales.
+6. **Payment Tracking** — Transaction payments are recorded and monitored.
+7. **Stock Monitoring** — Inventory quantities and stock movements are tracked.
 
 ---
 
-## 🎯 Project Goals
+## 🎯 Project Objectives
 
-- Simplify inventory and stock management.
-- Improve purchase and sales record keeping.
-- Make supplier and customer interactions more organized.
-- Provide clear access based on user roles.
-- Reduce manual inventory tracking.
-- Create a centralized platform for business operations.
-
----
-
-## 🔮 Future Improvements
-
-Potential areas for future development include:
-
-- Advanced sales and inventory analytics.
-- Exportable PDF and Excel reports.
-- More detailed notification workflows.
-- Enhanced dashboard visualizations.
-- Improved transaction reporting.
-- Additional business performance insights.
+- Simplify inventory management.
+- Improve stock accuracy and visibility.
+- Organize supplier and customer operations.
+- Centralize purchase and sales records.
+- Improve payment tracking.
+- Provide dedicated experiences for different user roles.
 
 ---
 
-## 👩‍💻 Author
+## 🔮 Future Enhancements
 
-**Hajira Yousuf Ali**
-
-Software Engineering Student | Full-Stack Web Developer
-
-\<p>
-&#x20; \<a href="[https://hajira-yousuf.vercel.app](https://hajira-yousuf.vercel.app)">Portfolio\</a> ·
-&#x20; \<a href="[https://github.com/HajiraYousuf](https://github.com/HajiraYousuf)">GitHub\</a> ·
-&#x20; \<a href="[https://www.linkedin.com/in/hajira-yousuf/](https://www.linkedin.com/in/hajira-yousuf/)">LinkedIn\</a>
-\</p>
+- Advanced business analytics.
+- PDF and Excel report exports.
+- Enhanced dashboard charts.
+- Expanded notification features.
+- More detailed inventory reports.
 
 ---
 
-\<p align="center">   \<strong>Built with passion for better business management.\</strong>   \<br />   ⭐ If you find this project interesting, consider giving it a star! \</p>
+## 👩‍💻 About the Developer
+
+<div align="center">
+
+### Hajira Yousuf Ali
+
+**Software Engineering Student | Full-Stack Web Developer**
+
+Building modern web applications and practical digital solutions.
+
+<br/>
+
+[![Portfolio](https://img.shields.io/badge/Portfolio-Visit-741F35?style=for-the-badge)](https://hajira-yousuf.vercel.app)
+[![GitHub](https://img.shields.io/badge/GitHub-Follow-181717?style=for-the-badge&logo=github)](https://github.com/HajiraYousuf)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Connect-0A66C2?style=for-the-badge&logo=linkedin)](https://www.linkedin.com/in/hajira-yousuf/)
+
+</div>
+
+---
+
+<div align="center">
+
+**Built with passion, creativity, and modern technology.**
+
+⭐ If you find this project useful or interesting, consider giving it a star!
+
+</div>
