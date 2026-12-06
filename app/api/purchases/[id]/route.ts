@@ -2,7 +2,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   ObjectId,
-  type Db,
   type Document,
 } from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
@@ -22,7 +21,6 @@ type AuthData = {
 
 type PurchaseUpdateBody = {
   status?: string;
-  paymentStatus?: string;
   notes?: string;
 };
 
@@ -40,6 +38,21 @@ type ProductDocument = Document & {
   name?: string;
   sku?: string;
 };
+
+function getPaymentStatus(
+  totalAmount: number,
+  paidAmount: number
+): "UNPAID" | "PARTIAL" | "PAID" {
+  if (paidAmount <= 0) {
+    return "UNPAID";
+  }
+
+  if (paidAmount >= totalAmount) {
+    return "PAID";
+  }
+
+  return "PARTIAL";
+}
 
 // GET PURCHASE DETAILS
 export async function GET(
@@ -88,7 +101,8 @@ export async function GET(
         auth.sub,
       ].find(
         (value) =>
-          typeof value === "string" && ObjectId.isValid(value)
+          typeof value === "string" &&
+          ObjectId.isValid(value)
       );
 
       if (!userId) {
@@ -104,7 +118,8 @@ export async function GET(
 
       if (
         !supplier ||
-        supplier._id.toString() !== purchase.supplierId.toString()
+        supplier._id.toString() !==
+          purchase.supplierId.toString()
       ) {
         return NextResponse.json(
           { message: "Forbidden" },
@@ -119,12 +134,15 @@ export async function GET(
     }
 
     const [items, payments, supplier] = await Promise.all([
-      db.collection<PurchaseItemDocument>("purchase_items")
+      db
+        .collection<PurchaseItemDocument>("purchase_items")
         .find({ purchaseId })
         .toArray(),
 
-      db.collection("payments")
+      db
+        .collection("payments")
         .find({ purchaseId })
+        .sort({ paymentDate: -1 })
         .toArray(),
 
       db.collection("suppliers").findOne({
@@ -200,12 +218,41 @@ export async function GET(
       };
     });
 
+    // Only completed payments count toward the paid amount.
+    const completedPayments = payments.filter(
+      (payment) => payment.status === "COMPLETED"
+    );
+
+    const totalAmount = Number(purchase.totalAmount ?? 0);
+
+    const paidAmount = Number(
+      completedPayments
+        .reduce(
+          (sum, payment) =>
+            sum + Number(payment.amount ?? 0),
+          0
+        )
+        .toFixed(2)
+    );
+
+    const remainingAmount = Number(
+      Math.max(0, totalAmount - paidAmount).toFixed(2)
+    );
+
+    const paymentStatus = getPaymentStatus(
+      totalAmount,
+      paidAmount
+    );
+
     const formattedPayments = payments.map((payment) => ({
       ...payment,
       id: payment._id.toString(),
       _id: payment._id.toString(),
-      purchaseId: payment.purchaseId?.toString(),
-      recordedById: payment.recordedById?.toString(),
+      purchaseId: payment.purchaseId?.toString() ?? null,
+      saleId: payment.saleId?.toString() ?? null,
+      recordedById:
+        payment.recordedById?.toString() ?? null,
+      amount: Number(payment.amount ?? 0),
     }));
 
     return NextResponse.json({
@@ -215,6 +262,10 @@ export async function GET(
         _id: purchase._id.toString(),
         supplierId: purchase.supplierId.toString(),
         createdById: purchase.createdById.toString(),
+        totalAmount,
+        paidAmount,
+        remainingAmount,
+        paymentStatus,
       },
       items: formattedItems,
       payments: formattedPayments,
@@ -307,30 +358,9 @@ export async function PUT(
       update.status = status;
     }
 
-    // Update payment status.
-    if (body.paymentStatus !== undefined) {
-      const paymentStatus = body.paymentStatus.toUpperCase();
-
-      const allowedPaymentStatuses = [
-        "PAID",
-        "UNPAID",
-        "PARTIAL",
-      ];
-
-      if (!allowedPaymentStatuses.includes(paymentStatus)) {
-        return NextResponse.json(
-          { message: "Invalid payment status" },
-          { status: 400 }
-        );
-      }
-
-      update.paymentStatus = paymentStatus;
-    }
-
     // Update notes.
     if (body.notes !== undefined) {
       const cleanNotes = body.notes.trim();
-
       update.notes = cleanNotes || null;
     }
 
@@ -350,6 +380,38 @@ export async function PUT(
       );
     }
 
+    // Calculate payment information from actual payment records.
+    const completedPayments = await db
+      .collection("payments")
+      .find({
+        purchaseId,
+        status: "COMPLETED",
+      })
+      .toArray();
+
+    const totalAmount = Number(
+      updatedPurchase.totalAmount ?? 0
+    );
+
+    const paidAmount = Number(
+      completedPayments
+        .reduce(
+          (sum, payment) =>
+            sum + Number(payment.amount ?? 0),
+          0
+        )
+        .toFixed(2)
+    );
+
+    const remainingAmount = Number(
+      Math.max(0, totalAmount - paidAmount).toFixed(2)
+    );
+
+    const paymentStatus = getPaymentStatus(
+      totalAmount,
+      paidAmount
+    );
+
     return NextResponse.json({
       message: "Purchase updated successfully",
       purchase: {
@@ -358,6 +420,10 @@ export async function PUT(
         _id: updatedPurchase._id.toString(),
         supplierId: updatedPurchase.supplierId.toString(),
         createdById: updatedPurchase.createdById.toString(),
+        totalAmount,
+        paidAmount,
+        remainingAmount,
+        paymentStatus,
       },
     });
   } catch (error: unknown) {

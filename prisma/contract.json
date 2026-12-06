@@ -40,6 +40,10 @@
       "model": "Sale",
       "namespace": "__unbound__"
     },
+    "settings": {
+      "model": "Settings",
+      "namespace": "__unbound__"
+    },
     "stock_movements": {
       "model": "StockMovement",
       "namespace": "__unbound__"
@@ -1072,6 +1076,13 @@
                   "kind": "scalar"
                 }
               },
+              "paidAmount": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/double@1",
+                  "kind": "scalar"
+                }
+              },
               "paymentStatus": {
                 "nullable": false,
                 "type": {
@@ -1204,6 +1215,9 @@
                 "notes": {
                   "field": "notes"
                 },
+                "paidAmount": {
+                  "field": "paidAmount"
+                },
                 "paymentStatus": {
                   "field": "paymentStatus"
                 },
@@ -1327,6 +1341,106 @@
                 },
                 "unitPrice": {
                   "field": "unitPrice"
+                }
+              }
+            }
+          },
+          "Settings": {
+            "fields": {
+              "address": {
+                "nullable": true,
+                "type": {
+                  "codecId": "mongo/string@1",
+                  "kind": "scalar"
+                }
+              },
+              "companyEmail": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/string@1",
+                  "kind": "scalar"
+                }
+              },
+              "companyName": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/string@1",
+                  "kind": "scalar"
+                }
+              },
+              "createdAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/date@1",
+                  "kind": "scalar"
+                }
+              },
+              "currency": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/string@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/objectId@1",
+                  "kind": "scalar"
+                }
+              },
+              "lowStockAlert": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/int32@1",
+                  "kind": "scalar"
+                }
+              },
+              "phone": {
+                "nullable": true,
+                "type": {
+                  "codecId": "mongo/string@1",
+                  "kind": "scalar"
+                }
+              },
+              "updatedAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/date@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {},
+            "storage": {
+              "collection": "settings",
+              "fields": {
+                "address": {
+                  "field": "address"
+                },
+                "companyEmail": {
+                  "field": "companyEmail"
+                },
+                "companyName": {
+                  "field": "companyName"
+                },
+                "createdAt": {
+                  "field": "createdAt"
+                },
+                "currency": {
+                  "field": "currency"
+                },
+                "id": {
+                  "field": "_id"
+                },
+                "lowStockAlert": {
+                  "field": "lowStockAlert"
+                },
+                "phone": {
+                  "field": "phone"
+                },
+                "updatedAt": {
+                  "field": "updatedAt"
                 }
               }
             }
@@ -2334,6 +2448,9 @@
                         "string"
                       ]
                     },
+                    "paidAmount": {
+                      "bsonType": "double"
+                    },
                     "paymentStatus": {
                       "bsonType": "string"
                     },
@@ -2360,12 +2477,69 @@
                     "_id",
                     "createdAt",
                     "createdById",
+                    "paidAmount",
                     "paymentStatus",
                     "saleDate",
                     "saleNo",
                     "saleType",
                     "status",
                     "totalAmount",
+                    "updatedAt"
+                  ]
+                },
+                "kind": "mongo-validator",
+                "validationAction": "error",
+                "validationLevel": "strict"
+              }
+            },
+            "settings": {
+              "kind": "mongo-collection",
+              "validator": {
+                "jsonSchema": {
+                  "additionalProperties": false,
+                  "bsonType": "object",
+                  "properties": {
+                    "_id": {
+                      "bsonType": "objectId"
+                    },
+                    "address": {
+                      "bsonType": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "companyEmail": {
+                      "bsonType": "string"
+                    },
+                    "companyName": {
+                      "bsonType": "string"
+                    },
+                    "createdAt": {
+                      "bsonType": "date"
+                    },
+                    "currency": {
+                      "bsonType": "string"
+                    },
+                    "lowStockAlert": {
+                      "bsonType": "int"
+                    },
+                    "phone": {
+                      "bsonType": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "updatedAt": {
+                      "bsonType": "date"
+                    }
+                  },
+                  "required": [
+                    "_id",
+                    "companyEmail",
+                    "companyName",
+                    "createdAt",
+                    "currency",
+                    "lowStockAlert",
                     "updatedAt"
                   ]
                 },
@@ -2564,10 +2738,10 @@
         "kind": "mongo-database"
       }
     },
-    "storageHash": "044189fae4d6ce7a12a3eb09b50f2a9df9adeb81473a6b26390334004c2abb86"
+    "storageHash": "198cc4df6ab6f06c70431e9b57696602d507fb508aa3a179d7fae28299514478"
   },
   "execution": {
-    "executionHash": "f0ca2e994b30a26d8842b47feff7ef38cb62b5b7918878f307cd911b51c8259d",
+    "executionHash": "84bf85da69e24a065c7eefd4767d99e2067c3c3afafa7957405b5086a2713e02",
     "mutations": {
       "defaults": [
         {
@@ -2718,6 +2892,32 @@
           },
           "ref": {
             "entry": "sales",
+            "field": "updatedAt",
+            "namespace": "__unbound__"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "timestampNow",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "settings",
+            "field": "createdAt",
+            "namespace": "__unbound__"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "timestampNow",
+            "kind": "generator"
+          },
+          "onUpdate": {
+            "id": "timestampNow",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "settings",
             "field": "updatedAt",
             "namespace": "__unbound__"
           }

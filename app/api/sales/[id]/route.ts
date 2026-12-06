@@ -19,7 +19,6 @@ type AuthData = {
 
 type SaleUpdateBody = {
   status?: string;
-  paymentStatus?: string;
   notes?: string;
 };
 
@@ -33,6 +32,12 @@ function getAuthId(auth: AuthData): string | null {
     (value) =>
       typeof value === "string" && ObjectId.isValid(value)
   ) ?? null;
+}
+
+function getPaymentStatus(paid: number, total: number) {
+  if (total > 0 && paid >= total) return "PAID";
+  if (paid > 0) return "PARTIAL";
+  return "UNPAID";
 }
 
 // GET SALE DETAILS
@@ -104,21 +109,40 @@ export async function GET(
       );
     }
 
-    const [items, payments, client] = await Promise.all([
-      db.collection("sale_items")
-        .find({ saleId })
-        .toArray(),
+    const [items, payments, client, paymentTotals] =
+      await Promise.all([
+        db.collection("sale_items")
+          .find({ saleId })
+          .toArray(),
 
-      db.collection("payments")
-        .find({ saleId })
-        .toArray(),
+        db.collection("payments")
+          .find({ saleId })
+          .sort({ paymentDate: -1 })
+          .toArray(),
 
-      sale.clientId
-        ? db.collection("clients").findOne({
-            _id: sale.clientId,
-          })
-        : Promise.resolve(null),
-    ]);
+        sale.clientId
+          ? db.collection("clients").findOne({
+              _id: sale.clientId,
+            })
+          : Promise.resolve(null),
+
+        db.collection("payments")
+          .aggregate([
+            {
+              $match: {
+                saleId,
+                status: "COMPLETED",
+              },
+            },
+            {
+              $group: {
+                _id: null,
+                totalPaid: { $sum: "$amount" },
+              },
+            },
+          ])
+          .toArray(),
+      ]);
 
     let clientWithUser: Document | null = client;
 
@@ -153,13 +177,8 @@ export async function GET(
     ].map((productId) => new ObjectId(productId));
 
     const products = await db.collection("products")
-      .find({
-        _id: { $in: productIds },
-      })
-      .project({
-        name: 1,
-        sku: 1,
-      })
+      .find({ _id: { $in: productIds } })
+      .project({ name: 1, sku: 1 })
       .toArray();
 
     const formattedItems = items.map((item) => {
@@ -183,9 +202,19 @@ export async function GET(
       ...payment,
       id: payment._id.toString(),
       _id: payment._id.toString(),
-      saleId: payment.saleId?.toString(),
-      recordedById: payment.recordedById?.toString(),
+      saleId: payment.saleId?.toString() ?? null,
+      purchaseId: payment.purchaseId?.toString() ?? null,
+      recordedById: payment.recordedById?.toString() ?? null,
+      amount: Number(payment.amount ?? 0),
     }));
+
+    const totalAmount = Number(sale.totalAmount ?? 0);
+    const paidAmount = Number(
+      paymentTotals[0]?.totalPaid ?? 0
+    );
+    const remainingBalance = Number(
+      Math.max(0, totalAmount - paidAmount).toFixed(2)
+    );
 
     return NextResponse.json({
       sale: {
@@ -193,7 +222,14 @@ export async function GET(
         id: sale._id.toString(),
         _id: sale._id.toString(),
         clientId: sale.clientId?.toString() ?? null,
-        createdById: sale.createdById.toString(),
+        createdById: sale.createdById?.toString() ?? null,
+        totalAmount,
+        paidAmount,
+        remainingBalance,
+        paymentStatus: getPaymentStatus(
+          paidAmount,
+          totalAmount
+        ),
       },
       items: formattedItems,
       payments: formattedPayments,
@@ -267,7 +303,6 @@ export async function PUT(
 
     if (body.status !== undefined) {
       const status = body.status.toUpperCase();
-
       const allowed = [
         "PENDING",
         "COMPLETED",
@@ -282,25 +317,6 @@ export async function PUT(
       }
 
       update.status = status;
-    }
-
-    if (body.paymentStatus !== undefined) {
-      const paymentStatus = body.paymentStatus.toUpperCase();
-
-      const allowed = [
-        "PAID",
-        "UNPAID",
-        "PARTIAL",
-      ];
-
-      if (!allowed.includes(paymentStatus)) {
-        return NextResponse.json(
-          { message: "Invalid payment status" },
-          { status: 400 }
-        );
-      }
-
-      update.paymentStatus = paymentStatus;
     }
 
     if (body.notes !== undefined) {
@@ -330,7 +346,7 @@ export async function PUT(
         id: updatedSale._id.toString(),
         _id: updatedSale._id.toString(),
         clientId: updatedSale.clientId?.toString() ?? null,
-        createdById: updatedSale.createdById.toString(),
+        createdById: updatedSale.createdById?.toString() ?? null,
       },
     });
   } catch (error: unknown) {

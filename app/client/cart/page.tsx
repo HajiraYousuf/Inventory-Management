@@ -53,12 +53,16 @@ export default function ClientCartPage() {
     }
   }, []);
 
+ 
   useEffect(() => {
-    if (loaded) {
-      localStorage.setItem("client_cart", JSON.stringify(cart));
-        window.dispatchEvent(new Event("cart-updated"));
-    }
+    if (!loaded) return;
+
+    localStorage.setItem("client_cart", JSON.stringify(cart));
+
+    // Immediately notify the Navbar.
+    window.dispatchEvent(new Event("cart-updated"));
   }, [cart, loaded]);
+
 
   const updateQuantity = (productId: string, amount: number) => {
     setCart((current) =>

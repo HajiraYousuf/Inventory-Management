@@ -132,6 +132,7 @@ model Sale {
   createdById   ObjectId
   saleType      String
   totalAmount   Float
+  paidAmount    Float  
   status        String
   paymentStatus String
   notes         String?

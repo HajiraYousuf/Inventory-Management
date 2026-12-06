@@ -140,55 +140,60 @@ export default function ClientProductsPage() {
     return result;
   }, [products, search, selectedCategory, sortBy]);
 
-  const addToCart = (product: Product) => {
-    const productId = product.id || product._id;
 
-    if (!productId) {
-      setMessage("Product ID is missing.");
-      return;
-    }
+const addToCart = (product: Product) => {
+  const productId = product.id || product._id;
 
-    if (product.quantity <= 0) {
-      setMessage("This product is currently out of stock.");
-      return;
-    }
+  if (!productId) {
+    setMessage("Product ID is missing.");
+    return;
+  }
 
-    try {
-      const existingCart: CartItem[] = JSON.parse(
-        localStorage.getItem("client_cart") || "[]"
-      );
+  if (product.quantity <= 0) {
+    setMessage("This product is currently out of stock.");
+    return;
+  }
 
-      const existingItem = existingCart.find(
-        (item) => item.productId === productId
-      );
+  try {
+    const savedCart = localStorage.getItem("client_cart");
+    const parsed: unknown = savedCart ? JSON.parse(savedCart) : [];
 
-      if (existingItem) {
-        if (existingItem.quantity >= product.quantity) {
-          setMessage("You cannot add more than the available stock.");
-          return;
-        }
+    const existingCart: CartItem[] = Array.isArray(parsed)
+      ? parsed
+      : [];
 
-        existingItem.quantity += 1;
-      } else {
-        existingCart.push({
-          productId,
-          name: product.name,
-          price: product.sellingPrice,
-          image: product.image,
-          quantity: 1,
-        });
+    const existingItem = existingCart.find(
+      (item) => item.productId === productId
+    );
+
+    if (existingItem) {
+      if (existingItem.quantity >= product.quantity) {
+        setMessage("You cannot add more than the available stock.");
+        return;
       }
 
-      localStorage.setItem(
-        "client_cart",
-        JSON.stringify(existingCart)
-      );
-
-      setMessage(`${product.name} added to your cart.`);
-    } catch {
-      setMessage("Unable to update your cart.");
+      existingItem.quantity += 1;
+    } else {
+      existingCart.push({
+        productId,
+        name: product.name,
+        price: product.sellingPrice,
+        image: product.image,
+        quantity: 1,
+      });
     }
-  };
+
+    localStorage.setItem("client_cart", JSON.stringify(existingCart));
+
+    // Immediately update the Navbar cart count.
+    window.dispatchEvent(new Event("cart-updated"));
+
+    setMessage(`${product.name} added to your cart.`);
+  } catch (error) {
+    console.error("ADD TO CART ERROR:", error);
+    setMessage("Unable to update your cart.");
+  }
+};
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">

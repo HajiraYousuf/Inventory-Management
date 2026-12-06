@@ -60,10 +60,10 @@ export default function LoginPage() {
       // Only allow internal client portal URLs.
       const safeReturnUrl =
         returnUrl &&
-        returnUrl.startsWith("/client/") &&
+        returnUrl.startsWith("/client/products/") &&
         !returnUrl.startsWith("//")
           ? returnUrl
-          : "/client";
+          : "/client/products";
 
       router.replace(safeReturnUrl);
     } else {

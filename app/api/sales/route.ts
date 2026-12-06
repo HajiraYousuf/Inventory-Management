@@ -1,16 +1,9 @@
-
 import { NextRequest, NextResponse } from "next/server";
-import {
-  Double,
-  Int32,
-  ObjectId,
-  type Document,
-} from "mongodb";
+import { Double, Int32, ObjectId, type Document } from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
 import { getAuthUser } from "@/lib/auth";
 import { notifyAdmins, notifyUser } from "@/lib/notifications";
 
-// TYPES
 type AuthData = {
   id?: string;
   _id?: string;
@@ -18,40 +11,28 @@ type AuthData = {
   sub?: string;
   email?: string;
   role?: string;
-  user?: {
-    id?: string;
-    _id?: string;
-    userId?: string;
-    email?: string;
-  };
+  user?: { id?: string; _id?: string; userId?: string; email?: string };
 };
 
-type SaleItemInput = {
-  productId: string;
-  quantity: number;
-};
+type PaymentMethod = "CASH" | "BANK_TRANSFER" | "MOBILE_MONEY" | "CARD";
 
+type SaleItemInput = { productId: string; quantity: number };
 type SaleBody = {
   clientId?: string;
   notes?: string;
+  paidAmount?: number;
+  paymentMethod?: PaymentMethod;
   items: SaleItemInput[];
 };
-
 type PreparedItem = {
   productId: ObjectId;
   productName: string;
   quantity: number;
   unitPrice: number;
   subtotal: number;
-  previousQty: number;
   minStock: number;
 };
-
-type StockChange = {
-  productId: ObjectId;
-  quantity: number;
-};
-
+type StockChange = { productId: ObjectId; quantity: number };
 type StockResult = {
   productId: ObjectId;
   productName: string;
@@ -60,10 +41,15 @@ type StockResult = {
   newQty: number;
   minStock: number;
 };
-
 type Database = Awaited<ReturnType<typeof getDatabase>>;
 
-// HELPERS
+const PAYMENT_METHODS: PaymentMethod[] = [
+  "CASH",
+  "BANK_TRANSFER",
+  "MOBILE_MONEY",
+  "CARD",
+];
+
 function getAuthId(auth: AuthData): string | null {
   const candidates = [
     auth.id,
@@ -75,12 +61,9 @@ function getAuthId(auth: AuthData): string | null {
     auth.user?.userId,
   ];
 
-  return (
-    candidates.find(
-      (value) =>
-        typeof value === "string" && ObjectId.isValid(value)
-    ) ?? null
-  );
+  return candidates.find(
+    (value) => typeof value === "string" && ObjectId.isValid(value)
+  ) ?? null;
 }
 
 async function resolveUserId(
@@ -89,9 +72,7 @@ async function resolveUserId(
 ): Promise<ObjectId | null> {
   const id = getAuthId(auth);
 
-  if (id) {
-    return new ObjectId(id);
-  }
+  if (id) return new ObjectId(id);
 
   const email = auth.email || auth.user?.email;
 
@@ -100,21 +81,37 @@ async function resolveUserId(
       email: email.toLowerCase(),
     });
 
-    if (user?._id instanceof ObjectId) {
-      return user._id;
-    }
+    if (user?._id instanceof ObjectId) return user._id;
   }
 
   return null;
 }
 
-function formatSale(sale: Document) {
+function getPaymentStatus(
+  paid: number,
+  total: number
+): "UNPAID" | "PARTIAL" | "PAID" {
+  if (total > 0 && paid >= total) return "PAID";
+  if (paid > 0) return "PARTIAL";
+  return "UNPAID";
+}
+
+function formatSale(sale: Document, paidAmount: number) {
+  const totalAmount = Number(sale.totalAmount ?? 0);
+  const safePaid = Number(paidAmount.toFixed(2));
+
   return {
     ...sale,
     id: sale._id.toString(),
     _id: sale._id.toString(),
     clientId: sale.clientId?.toString() ?? null,
-    createdById: sale.createdById.toString(),
+    createdById: sale.createdById?.toString() ?? null,
+    totalAmount,
+    paidAmount: safePaid,
+    remainingBalance: Number(
+      Math.max(0, totalAmount - safePaid).toFixed(2)
+    ),
+    paymentStatus: getPaymentStatus(safePaid, totalAmount),
   };
 }
 
@@ -133,7 +130,6 @@ export async function GET() {
     const db = await getDatabase();
     let filter: Document = {};
 
-    // CLIENT: only their own sales
     if (auth.role === "CLIENT") {
       const userId = await resolveUserId(auth, db);
 
@@ -144,9 +140,7 @@ export async function GET() {
         );
       }
 
-      const client = await db.collection("clients").findOne({
-        userId,
-      });
+      const client = await db.collection("clients").findOne({ userId });
 
       if (!client) {
         return NextResponse.json(
@@ -163,8 +157,7 @@ export async function GET() {
       );
     }
 
-    const sales = await db
-      .collection("sales")
+    const sales = await db.collection("sales")
       .find(filter)
       .sort({ saleDate: -1 })
       .toArray();
@@ -174,48 +167,56 @@ export async function GET() {
     }
 
     const saleIds = sales.map((sale) => sale._id);
-
     const clientIds = sales
       .filter((sale) => sale.clientId)
       .map((sale) => sale.clientId);
 
-    const [saleItems, clients] = await Promise.all([
-      db
-        .collection("sale_items")
+    const [saleItems, clients, paymentTotals] = await Promise.all([
+      db.collection("sale_items")
         .find({ saleId: { $in: saleIds } })
         .toArray(),
 
-      db
-        .collection("clients")
+      db.collection("clients")
         .find({ _id: { $in: clientIds } })
         .toArray(),
+
+      db.collection("payments").aggregate([
+        {
+          $match: {
+            saleId: { $in: saleIds },
+            status: "COMPLETED",
+          },
+        },
+        {
+          $group: {
+            _id: "$saleId",
+            totalPaid: { $sum: "$amount" },
+          },
+        },
+      ]).toArray(),
     ]);
 
     const clientUserIds = clients
       .map((client) => client.userId)
       .filter((id): id is ObjectId => id instanceof ObjectId);
 
-    const users = await db
-      .collection("users")
+    const users = await db.collection("users")
       .find({ _id: { $in: clientUserIds } })
       .project({ fullName: 1, email: 1 })
       .toArray();
 
     const result = sales.map((sale) => {
       const client = clients.find(
-        (item) =>
-          item._id.toString() === sale.clientId?.toString()
+        (item) => item._id.toString() === sale.clientId?.toString()
       );
 
       const clientUser = users.find(
-        (user) =>
-          user._id.toString() === client?.userId?.toString()
+        (user) => user._id.toString() === client?.userId?.toString()
       );
 
       const items = saleItems
         .filter(
-          (item) =>
-            item.saleId.toString() === sale._id.toString()
+          (item) => item.saleId.toString() === sale._id.toString()
         )
         .map((item) => ({
           ...item,
@@ -225,8 +226,14 @@ export async function GET() {
           productId: item.productId.toString(),
         }));
 
+      const paymentTotal = paymentTotals.find(
+        (payment) => payment._id.toString() === sale._id.toString()
+      );
+
+      const paidAmount = Number(paymentTotal?.totalPaid ?? 0);
+
       return {
-        ...formatSale(sale),
+        ...formatSale(sale, paidAmount),
         clientName:
           client?.companyName ||
           clientUser?.fullName ||
@@ -243,10 +250,9 @@ export async function GET() {
     return NextResponse.json(
       {
         message: "Failed to fetch sales",
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unknown error",
+        error: error instanceof Error
+          ? error.message
+          : "Unknown error",
       },
       { status: 500 }
     );
@@ -256,7 +262,6 @@ export async function GET() {
 // CREATE SALE
 export async function POST(req: NextRequest) {
   let db: Database | null = null;
-
   let createdSaleId: ObjectId | null = null;
   let createdSaleNo: string | null = null;
 
@@ -302,11 +307,8 @@ export async function POST(req: NextRequest) {
 
     let clientId: ObjectId | null = null;
 
-    // CLIENT: automatically use their own client profile
     if (auth.role === "CLIENT") {
-      const client = await db.collection("clients").findOne({
-        userId,
-      });
+      const client = await db.collection("clients").findOne({ userId });
 
       if (!client) {
         return NextResponse.json(
@@ -316,10 +318,7 @@ export async function POST(req: NextRequest) {
       }
 
       clientId = client._id as ObjectId;
-    }
-
-    // ADMIN: optional client selection
-    else if (body.clientId) {
+    } else if (body.clientId) {
       if (!ObjectId.isValid(body.clientId)) {
         return NextResponse.json(
           { message: "Invalid client ID" },
@@ -341,7 +340,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // VALIDATE PRODUCTS
     const preparedItems: PreparedItem[] = [];
     const seenProducts = new Set<string>();
 
@@ -422,20 +420,61 @@ export async function POST(req: NextRequest) {
         quantity,
         unitPrice,
         subtotal: Number((unitPrice * quantity).toFixed(2)),
-        previousQty: availableQty,
         minStock,
       });
     }
 
-    // CALCULATE TOTAL
     const totalAmount = Number(
       preparedItems
         .reduce((sum, item) => sum + item.subtotal, 0)
         .toFixed(2)
     );
 
-    const now = new Date();
+    // Only admin-created manual sales may contain an initial payment.
+    // Online client orders always start unpaid.
+    const paidAmount =
+      auth.role === "ADMIN"
+        ? Number(body.paidAmount ?? 0)
+        : 0;
 
+    const paymentMethod = body.paymentMethod ?? "CASH";
+
+    if (
+      !Number.isFinite(paidAmount) ||
+      paidAmount < 0 ||
+      paidAmount > totalAmount
+    ) {
+      return NextResponse.json(
+        {
+          message:
+            "Paid amount must be between 0 and the sale total.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (
+      paidAmount > 0 &&
+      !PAYMENT_METHODS.includes(paymentMethod)
+    ) {
+      return NextResponse.json(
+        { message: "Invalid payment method." },
+        { status: 400 }
+      );
+    }
+
+    const normalizedPaidAmount = Number(paidAmount.toFixed(2));
+
+    const remainingBalance = Number(
+      Math.max(0, totalAmount - normalizedPaidAmount).toFixed(2)
+    );
+
+    const paymentStatus = getPaymentStatus(
+      normalizedPaidAmount,
+      totalAmount
+    );
+
+    const now = new Date();
     const saleId = new ObjectId();
     const saleNo = `SAL-${Date.now()}`;
 
@@ -448,8 +487,7 @@ export async function POST(req: NextRequest) {
     const saleStatus =
       auth.role === "CLIENT" ? "PENDING" : "COMPLETED";
 
-    // DEDUCT STOCK
-    // $inc makes the stock deduction atomic.
+    // Deduct stock and record each successful change for rollback.
     for (const item of preparedItems) {
       const result = await db.collection("products").updateOne(
         {
@@ -458,12 +496,8 @@ export async function POST(req: NextRequest) {
           isActive: true,
         },
         {
-          $inc: {
-            quantity: new Int32(-item.quantity),
-          },
-          $set: {
-            updatedAt: now,
-          },
+          $inc: { quantity: new Int32(-item.quantity) },
+          $set: { updatedAt: now },
         }
       );
 
@@ -473,14 +507,12 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Record immediately so catch can restore stock if needed.
       stockChanges.push({
         productId: item.productId,
         quantity: item.quantity,
       });
 
-      const updatedProduct = await db
-        .collection("products")
+      const updatedProduct = await db.collection("products")
         .findOne({ _id: item.productId });
 
       if (!updatedProduct) {
@@ -501,7 +533,6 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // CREATE SALE
     await db.collection("sales").insertOne({
       _id: saleId,
       saleNo,
@@ -509,8 +540,9 @@ export async function POST(req: NextRequest) {
       createdById: userId,
       saleType,
       totalAmount: new Double(totalAmount),
+      paidAmount: new Double(normalizedPaidAmount),
       status: saleStatus,
-      paymentStatus: "UNPAID",
+      paymentStatus,
       notes:
         typeof body.notes === "string"
           ? body.notes.trim() || null
@@ -520,7 +552,28 @@ export async function POST(req: NextRequest) {
       updatedAt: now,
     });
 
-    // CREATE SALE ITEMS
+    // Create a payment record if an initial payment was received.
+    let createdPaymentNo: string | null = null;
+
+    if (normalizedPaidAmount > 0) {
+      createdPaymentNo = `PAY-${Date.now()}`;
+
+      await db.collection("payments").insertOne({
+        _id: new ObjectId(),
+        paymentNo: createdPaymentNo,
+        saleId,
+        purchaseId: null,
+        recordedById: userId,
+        amount: new Double(normalizedPaidAmount),
+        method: paymentMethod,
+        status: "COMPLETED",
+        reference: saleNo,
+        notes: `Initial payment for sale ${saleNo}`,
+        paymentDate: now,
+        createdAt: now,
+      });
+    }
+
     await db.collection("sale_items").insertMany(
       preparedItems.map((item) => ({
         _id: new ObjectId(),
@@ -532,23 +585,23 @@ export async function POST(req: NextRequest) {
       }))
     );
 
-    // CREATE STOCK MOVEMENTS
-    await db.collection("stock_movements").insertMany(
-      stockResults.map((item) => ({
-        _id: new ObjectId(),
-        productId: item.productId,
-        userId,
-        type: "SALE",
-        quantity: new Int32(item.quantity),
-        previousQty: new Int32(item.previousQty),
-        newQty: new Int32(item.newQty),
-        reference: saleNo,
-        notes: `Stock deducted from sale ${saleNo}`,
-        createdAt: now,
-      }))
-    );
+    if (stockResults.length > 0) {
+      await db.collection("stock_movements").insertMany(
+        stockResults.map((item) => ({
+          _id: new ObjectId(),
+          productId: item.productId,
+          userId,
+          type: "SALE",
+          quantity: new Int32(item.quantity),
+          previousQty: new Int32(item.previousQty),
+          newQty: new Int32(item.newQty),
+          reference: saleNo,
+          notes: `Stock deducted from sale ${saleNo}`,
+          createdAt: now,
+        }))
+      );
+    }
 
-    // NOTIFY ADMINS
     await notifyAdmins(db, {
       title:
         saleType === "ONLINE"
@@ -561,31 +614,30 @@ export async function POST(req: NextRequest) {
       type: saleType === "ONLINE" ? "ORDER" : "SALE",
     });
 
-    // NOTIFY CLIENT
     if (clientId) {
       const client = await db.collection("clients").findOne({
         _id: clientId,
       });
 
-      if (client?.userId) {
-        const clientUserId =
-          client.userId instanceof ObjectId
-            ? client.userId
-            : ObjectId.isValid(String(client.userId))
-              ? new ObjectId(String(client.userId))
-              : null;
+      const rawClientUserId = client?.userId;
 
-        if (clientUserId) {
-          await notifyUser(db, clientUserId, {
-            title: "Order Created",
-            message: `Your order ${saleNo} has been created successfully. Total: $${totalAmount.toFixed(2)}.`,
-            type: "ORDER",
-          });
-        }
+      const clientUserId =
+        rawClientUserId instanceof ObjectId
+          ? rawClientUserId
+          : rawClientUserId &&
+              ObjectId.isValid(String(rawClientUserId))
+            ? new ObjectId(String(rawClientUserId))
+            : null;
+
+      if (clientUserId) {
+        await notifyUser(db, clientUserId, {
+          title: "Order Created",
+          message: `Your order ${saleNo} has been created successfully. Total: $${totalAmount.toFixed(2)}.`,
+          type: "ORDER",
+        });
       }
     }
 
-    // LOW STOCK NOTIFICATIONS
     for (const item of stockResults) {
       if (
         item.previousQty > item.minStock &&
@@ -605,8 +657,11 @@ export async function POST(req: NextRequest) {
         id: saleId.toString(),
         saleNo,
         totalAmount,
+        paidAmount: normalizedPaidAmount,
+        remainingBalance,
         status: saleStatus,
-        paymentStatus: "UNPAID",
+        paymentStatus,
+        paymentNo: createdPaymentNo,
       },
       { status: 201 }
     );
@@ -614,7 +669,6 @@ export async function POST(req: NextRequest) {
     console.error("CREATE SALE ERROR:", error);
 
     if (db) {
-      // RESTORE STOCK IN REVERSE ORDER
       for (const change of [...stockChanges].reverse()) {
         try {
           await db.collection("products").updateOne(
@@ -623,9 +677,7 @@ export async function POST(req: NextRequest) {
               $inc: {
                 quantity: new Int32(change.quantity),
               },
-              $set: {
-                updatedAt: new Date(),
-              },
+              $set: { updatedAt: new Date() },
             }
           );
         } catch (rollbackError: unknown) {
@@ -636,20 +688,16 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // DELETE SALE ITEMS AND SALE
       if (createdSaleId) {
         try {
+          await db.collection("payments").deleteMany({
+            saleId: createdSaleId,
+          });
+
           await db.collection("sale_items").deleteMany({
             saleId: createdSaleId,
           });
-        } catch (rollbackError: unknown) {
-          console.error(
-            "SALE ITEMS ROLLBACK ERROR:",
-            rollbackError
-          );
-        }
 
-        try {
           await db.collection("sales").deleteOne({
             _id: createdSaleId,
           });
@@ -661,7 +709,6 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // DELETE STOCK MOVEMENTS USING SALE NUMBER
       if (createdSaleNo) {
         try {
           await db.collection("stock_movements").deleteMany({

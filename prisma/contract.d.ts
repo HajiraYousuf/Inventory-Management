@@ -17,9 +17,9 @@ import type {
 } from '@prisma/orm-mongo/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'044189fae4d6ce7a12a3eb09b50f2a9df9adeb81473a6b26390334004c2abb86'>;
+  StorageHashBase<'198cc4df6ab6f06c70431e9b57696602d507fb508aa3a179d7fae28299514478'>;
 export type ExecutionHash =
-  ExecutionHashBase<'f0ca2e994b30a26d8842b47feff7ef38cb62b5b7918878f307cd911b51c8259d'>;
+  ExecutionHashBase<'84bf85da69e24a065c7eefd4767d99e2067c3c3afafa7957405b5086a2713e02'>;
 export type ProfileHash =
   ProfileHashBase<'251b3ce23f6c9f561892e7c1af9d2cc941a13d64ba1aa7226b90036b09568cc3'>;
 
@@ -154,6 +154,7 @@ export namespace Models {
     createdById: FieldOutputTypes['__unbound__']['Sale']['createdById'];
     id: FieldOutputTypes['__unbound__']['Sale']['id'];
     notes: FieldOutputTypes['__unbound__']['Sale']['notes'];
+    paidAmount: FieldOutputTypes['__unbound__']['Sale']['paidAmount'];
     paymentStatus: FieldOutputTypes['__unbound__']['Sale']['paymentStatus'];
     saleDate: FieldOutputTypes['__unbound__']['Sale']['saleDate'];
     saleNo: FieldOutputTypes['__unbound__']['Sale']['saleNo'];
@@ -177,6 +178,18 @@ export namespace Models {
     product: unbound_Product;
     sale: unbound_Sale;
     readonly [RelationKeys]?: 'product' | 'sale';
+  };
+  export type unbound_Settings = {
+    address: FieldOutputTypes['__unbound__']['Settings']['address'];
+    companyEmail: FieldOutputTypes['__unbound__']['Settings']['companyEmail'];
+    companyName: FieldOutputTypes['__unbound__']['Settings']['companyName'];
+    createdAt: FieldOutputTypes['__unbound__']['Settings']['createdAt'];
+    currency: FieldOutputTypes['__unbound__']['Settings']['currency'];
+    id: FieldOutputTypes['__unbound__']['Settings']['id'];
+    lowStockAlert: FieldOutputTypes['__unbound__']['Settings']['lowStockAlert'];
+    phone: FieldOutputTypes['__unbound__']['Settings']['phone'];
+    updatedAt: FieldOutputTypes['__unbound__']['Settings']['updatedAt'];
+    readonly [RelationKeys]?: never;
   };
   export type unbound_StockMovement = {
     createdAt: FieldOutputTypes['__unbound__']['StockMovement']['createdAt'];
@@ -244,6 +257,7 @@ export declare const models: {
     PurchaseItem: Models.unbound_PurchaseItem;
     Sale: Models.unbound_Sale;
     SaleItem: Models.unbound_SaleItem;
+    Settings: Models.unbound_Settings;
     StockMovement: Models.unbound_StockMovement;
     Supplier: Models.unbound_Supplier;
     User: Models.unbound_User;
@@ -563,6 +577,7 @@ type ContractBase = Omit<
                     readonly createdAt: { readonly bsonType: 'date' };
                     readonly createdById: { readonly bsonType: 'objectId' };
                     readonly notes: { readonly bsonType: readonly ['null', 'string'] };
+                    readonly paidAmount: { readonly bsonType: 'double' };
                     readonly paymentStatus: { readonly bsonType: 'string' };
                     readonly saleDate: { readonly bsonType: 'date' };
                     readonly saleNo: { readonly bsonType: 'string' };
@@ -575,12 +590,45 @@ type ContractBase = Omit<
                     '_id',
                     'createdAt',
                     'createdById',
+                    'paidAmount',
                     'paymentStatus',
                     'saleDate',
                     'saleNo',
                     'saleType',
                     'status',
                     'totalAmount',
+                    'updatedAt',
+                  ];
+                };
+                readonly kind: 'mongo-validator';
+                readonly validationAction: 'error';
+                readonly validationLevel: 'strict';
+              };
+            };
+            readonly settings: {
+              readonly kind: 'mongo-collection';
+              readonly validator: {
+                readonly jsonSchema: {
+                  readonly additionalProperties: false;
+                  readonly bsonType: 'object';
+                  readonly properties: {
+                    readonly _id: { readonly bsonType: 'objectId' };
+                    readonly address: { readonly bsonType: readonly ['null', 'string'] };
+                    readonly companyEmail: { readonly bsonType: 'string' };
+                    readonly companyName: { readonly bsonType: 'string' };
+                    readonly createdAt: { readonly bsonType: 'date' };
+                    readonly currency: { readonly bsonType: 'string' };
+                    readonly lowStockAlert: { readonly bsonType: 'int' };
+                    readonly phone: { readonly bsonType: readonly ['null', 'string'] };
+                    readonly updatedAt: { readonly bsonType: 'date' };
+                  };
+                  readonly required: readonly [
+                    '_id',
+                    'companyEmail',
+                    'companyName',
+                    'createdAt',
+                    'currency',
+                    'lowStockAlert',
                     'updatedAt',
                   ];
                 };
@@ -734,6 +782,10 @@ type ContractBase = Omit<
       readonly model: 'SaleItem';
     };
     readonly sales: { readonly namespace: '__unbound__' & NamespaceId; readonly model: 'Sale' };
+    readonly settings: {
+      readonly namespace: '__unbound__' & NamespaceId;
+      readonly model: 'Settings';
+    };
     readonly stock_movements: {
       readonly namespace: '__unbound__' & NamespaceId;
       readonly model: 'StockMovement';
@@ -1366,6 +1418,10 @@ type ContractBase = Omit<
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
               };
+              readonly paidAmount: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/double@1' };
+              };
               readonly paymentStatus: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
@@ -1451,6 +1507,7 @@ type ContractBase = Omit<
                 readonly createdById: { readonly field: 'createdById' };
                 readonly id: { readonly field: '_id' };
                 readonly notes: { readonly field: 'notes' };
+                readonly paidAmount: { readonly field: 'paidAmount' };
                 readonly paymentStatus: { readonly field: 'paymentStatus' };
                 readonly saleDate: { readonly field: 'saleDate' };
                 readonly saleNo: { readonly field: 'saleNo' };
@@ -1523,6 +1580,61 @@ type ContractBase = Omit<
                 readonly saleId: { readonly field: 'saleId' };
                 readonly subtotal: { readonly field: 'subtotal' };
                 readonly unitPrice: { readonly field: 'unitPrice' };
+              };
+            };
+          };
+          readonly Settings: {
+            readonly fields: {
+              readonly address: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
+              };
+              readonly companyEmail: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
+              };
+              readonly companyName: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
+              };
+              readonly createdAt: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/date@1' };
+              };
+              readonly currency: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/objectId@1' };
+              };
+              readonly lowStockAlert: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/int32@1' };
+              };
+              readonly phone: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
+              };
+              readonly updatedAt: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/date@1' };
+              };
+            };
+            readonly relations: Record<string, never>;
+            readonly storage: {
+              readonly collection: 'settings';
+              readonly fields: {
+                readonly address: { readonly field: 'address' };
+                readonly companyEmail: { readonly field: 'companyEmail' };
+                readonly companyName: { readonly field: 'companyName' };
+                readonly createdAt: { readonly field: 'createdAt' };
+                readonly currency: { readonly field: 'currency' };
+                readonly id: { readonly field: '_id' };
+                readonly lowStockAlert: { readonly field: 'lowStockAlert' };
+                readonly phone: { readonly field: 'phone' };
+                readonly updatedAt: { readonly field: 'updatedAt' };
               };
             };
           };
@@ -1928,6 +2040,23 @@ type ContractBase = Omit<
           readonly onUpdate: { readonly id: 'timestampNow'; readonly kind: 'generator' };
           readonly ref: {
             readonly entry: 'sales';
+            readonly field: 'updatedAt';
+            readonly namespace: '__unbound__';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'timestampNow'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'settings';
+            readonly field: 'createdAt';
+            readonly namespace: '__unbound__';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'timestampNow'; readonly kind: 'generator' };
+          readonly onUpdate: { readonly id: 'timestampNow'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'settings';
             readonly field: 'updatedAt';
             readonly namespace: '__unbound__';
           };

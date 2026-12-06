@@ -26,6 +26,12 @@ type AuthData = {
   };
 };
 
+type PaymentMethod =
+  | "CASH"
+  | "BANK_TRANSFER"
+  | "MOBILE_MONEY"
+  | "CARD";
+
 type PurchaseItemInput = {
   productId: string;
   quantity: number;
@@ -37,6 +43,8 @@ type PurchaseRequestBody = {
   purchaseDate?: string;
   notes?: string;
   items: PurchaseItemInput[];
+  paidAmount?: number;
+  paymentMethod?: PaymentMethod;
 };
 
 type PreparedItem = {
@@ -53,7 +61,13 @@ type StockChange = {
   hadPurchasePrice: boolean;
 };
 
-// Get user ID from authentication data.
+const PAYMENT_METHODS: PaymentMethod[] = [
+  "CASH",
+  "BANK_TRANSFER",
+  "MOBILE_MONEY",
+  "CARD",
+];
+
 function getUserId(auth: AuthData): string | null {
   const candidates = [
     auth.id,
@@ -73,7 +87,6 @@ function getUserId(auth: AuthData): string | null {
   );
 }
 
-// Resolve user ID using ID or email.
 async function resolveUserId(
   auth: AuthData,
   db: Db
@@ -97,6 +110,21 @@ async function resolveUserId(
   }
 
   return null;
+}
+
+function getPaymentStatus(
+  totalAmount: number,
+  paidAmount: number
+): "UNPAID" | "PARTIAL" | "PAID" {
+  if (paidAmount <= 0) {
+    return "UNPAID";
+  }
+
+  if (paidAmount >= totalAmount) {
+    return "PAID";
+  }
+
+  return "PARTIAL";
 }
 
 // GET PURCHASES
@@ -166,7 +194,11 @@ export async function GET() {
       ),
     ].map((id) => new ObjectId(id));
 
-    const [suppliers, purchaseItems] = await Promise.all([
+    const [
+      suppliers,
+      purchaseItems,
+      paymentRecords,
+    ] = await Promise.all([
       db
         .collection("suppliers")
         .find({ _id: { $in: supplierIds } })
@@ -175,6 +207,14 @@ export async function GET() {
       db
         .collection("purchase_items")
         .find({ purchaseId: { $in: purchaseIds } })
+        .toArray(),
+
+      db
+        .collection("payments")
+        .find({
+          purchaseId: { $in: purchaseIds },
+          status: "COMPLETED",
+        })
         .toArray(),
     ]);
 
@@ -237,6 +277,27 @@ export async function GET() {
           };
         });
 
+      const totalAmount = Number(purchase.totalAmount ?? 0);
+
+      const paidAmount = Number(
+        paymentRecords
+          .filter(
+            (payment) =>
+              payment.purchaseId?.toString() ===
+              purchase._id.toString()
+          )
+          .reduce(
+            (sum, payment) => sum + Number(payment.amount ?? 0),
+            0
+          )
+          .toFixed(2)
+      );
+
+      const paymentStatus = getPaymentStatus(
+        totalAmount,
+        paidAmount
+      );
+
       return {
         ...purchase,
         id: purchase._id.toString(),
@@ -247,6 +308,12 @@ export async function GET() {
           supplier?.companyName ||
           supplierUser?.fullName ||
           "Unknown supplier",
+        totalAmount,
+        paidAmount,
+        remainingAmount: Number(
+          Math.max(0, totalAmount - paidAmount).toFixed(2)
+        ),
+        paymentStatus,
         items,
       };
     });
@@ -306,7 +373,14 @@ export async function POST(req: NextRequest) {
 
     const body = (await req.json()) as PurchaseRequestBody;
 
-    const { supplierId, purchaseDate, notes, items } = body;
+    const {
+      supplierId,
+      purchaseDate,
+      notes,
+      items,
+      paidAmount: requestedPaidAmount,
+      paymentMethod,
+    } = body;
 
     if (!supplierId || !ObjectId.isValid(supplierId)) {
       return NextResponse.json(
@@ -410,10 +484,45 @@ export async function POST(req: NextRequest) {
         .toFixed(2)
     );
 
+    // Validate amount paid.
+    const paidAmount = Number(requestedPaidAmount ?? 0);
+
+    if (
+      !Number.isFinite(paidAmount) ||
+      paidAmount < 0 ||
+      paidAmount > totalAmount
+    ) {
+      return NextResponse.json(
+        {
+          message:
+            "Amount paid must be between 0 and the purchase total.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const roundedPaidAmount = Number(paidAmount.toFixed(2));
+
+    if (
+      roundedPaidAmount > 0 &&
+      !PAYMENT_METHODS.includes(paymentMethod as PaymentMethod)
+    ) {
+      return NextResponse.json(
+        { message: "Please select a valid payment method" },
+        { status: 400 }
+      );
+    }
+
+    const finalPaymentStatus = getPaymentStatus(
+      totalAmount,
+      roundedPaidAmount
+    );
+
     const now = new Date();
 
     purchaseId = new ObjectId();
     purchaseNo = `PUR-${Date.now()}`;
+
 
     // 1. Create purchase record.
     await db.collection("purchases").insertOne({
@@ -423,14 +532,15 @@ export async function POST(req: NextRequest) {
       createdById: adminObjectId,
       totalAmount: new Double(totalAmount),
       status: "RECEIVED",
-      paymentStatus: "UNPAID",
-      ...(notes?.trim() ? { notes: notes.trim() } : {}),
+      paymentStatus: finalPaymentStatus,
+      notes: notes?.trim() ? notes.trim() : null,
       purchaseDate: parsedDate,
       createdAt: now,
       updatedAt: now,
     });
 
     purchaseRecordCreated = true;
+
 
     // 2. Create purchase items.
     await db.collection("purchase_items").insertMany(
@@ -488,7 +598,6 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Save previous values so they can be restored if needed.
       stockChanges.push({
         productId: item.productId,
         previousQty,
@@ -521,14 +630,43 @@ export async function POST(req: NextRequest) {
         .insertMany(movements);
     }
 
-    // 5. Notify admins after the purchase is successfully saved.
+    // 5. Create payment record when an amount is paid.
+    if (roundedPaidAmount > 0) {
+      const paymentNo = `PAY-${Date.now()}-${purchaseId
+        .toString()
+        .slice(-6)}`;
+
+      await db.collection("payments").insertOne({
+        _id: new ObjectId(),
+        paymentNo,
+        saleId: null,
+        purchaseId,
+        recordedById: adminObjectId,
+        amount: new Double(roundedPaidAmount),
+        method: paymentMethod,
+        status: "COMPLETED",
+        reference: purchaseNo,
+        notes: `Payment for purchase ${purchaseNo}`,
+        paymentDate: now,
+        createdAt: now,
+      });
+    }
+
+    // 6. Notify admins.
     await notifyAdmins(db, {
       title: "New Purchase Created",
-      message: `Purchase ${purchaseNo} has been created. Total amount: $${totalAmount.toFixed(2)}.`,
+      message: `Purchase ${purchaseNo} has been created. Total: $${totalAmount.toFixed(
+        2
+      )}. Paid: $${roundedPaidAmount.toFixed(
+        2
+      )}. Remaining: $${Math.max(
+        0,
+        totalAmount - roundedPaidAmount
+      ).toFixed(2)}.`,
       type: "PURCHASE",
     });
 
-    // 6. Notify the supplier's linked user account.
+    // 7. Notify supplier.
     const supplierUserId =
       supplier.userId instanceof ObjectId
         ? supplier.userId
@@ -539,7 +677,9 @@ export async function POST(req: NextRequest) {
     if (supplierUserId) {
       await notifyUser(db, supplierUserId, {
         title: "New Purchase Received",
-        message: `A new purchase ${purchaseNo} has been recorded for your supplier account. Total: $${totalAmount.toFixed(2)}.`,
+        message: `A new purchase ${purchaseNo} has been recorded for your supplier account. Total: $${totalAmount.toFixed(
+          2
+        )}.`,
         type: "PURCHASE",
       });
     }
@@ -554,8 +694,17 @@ export async function POST(req: NextRequest) {
           purchaseNo,
           supplierId: supplierObjectId.toString(),
           totalAmount,
+          paidAmount: roundedPaidAmount,
+          remainingAmount: Number(
+            Math.max(
+              0,
+              totalAmount - roundedPaidAmount
+            ).toFixed(2)
+          ),
           status: "RECEIVED",
-          paymentStatus: "UNPAID",
+          paymentStatus: finalPaymentStatus,
+          paymentMethod:
+            roundedPaidAmount > 0 ? paymentMethod : null,
         },
       },
       { status: 201 }
@@ -563,8 +712,8 @@ export async function POST(req: NextRequest) {
   } catch (error: unknown) {
     console.error("CREATE PURCHASE ERROR:", error);
 
-    // Rollback stock updates in reverse order.
     if (db) {
+      // 1. Restore stock updates in reverse order.
       for (const change of [...stockChanges].reverse()) {
         try {
           const setFields: Document = {
@@ -597,8 +746,19 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Remove records belonging to this failed purchase.
+      // 2. Remove records belonging to this failed purchase.
       if (purchaseId) {
+        try {
+          await db.collection("payments").deleteMany({
+            purchaseId,
+          });
+        } catch (rollbackError: unknown) {
+          console.error(
+            "PURCHASE PAYMENTS ROLLBACK ERROR:",
+            rollbackError
+          );
+        }
+
         try {
           await db.collection("purchase_items").deleteMany({
             purchaseId,
@@ -624,7 +784,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Stock movements use purchaseNo as their reference.
+      // 3. Remove stock movements.
       if (purchaseNo) {
         try {
           await db.collection("stock_movements").deleteMany({

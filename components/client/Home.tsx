@@ -57,7 +57,7 @@ const benefits = [
   },
 ];
 
-export default function ClientHomePage() {
+export default function Home() {
   return (
     <div className="overflow-hidden">
       {/* Hero Section */}

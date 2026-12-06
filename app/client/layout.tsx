@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import ClientFooter from "@/components/client/ClientFooter";
-import ClientHeader from "@/components/client/ClientHeader";
+import ClientNavbar from "@/components/client/ClientHeader";
 
 export default function ClientLayout({
   children,
@@ -9,7 +9,7 @@ export default function ClientLayout({
 }) {
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAFC]">
-      <ClientHeader />
+      <ClientNavbar />
 
       <main className="flex-1">{children}</main>
 

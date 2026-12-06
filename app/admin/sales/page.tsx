@@ -1,7 +1,12 @@
 
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   Plus,
   Search,
@@ -16,6 +21,7 @@ import {
   Loader2,
   AlertCircle,
   CheckCircle,
+  CreditCard,
 } from "lucide-react";
 
 type Product = {
@@ -58,6 +64,8 @@ type Sale = {
   clientName?: string;
   saleType: string;
   totalAmount: number;
+  paidAmount: number;
+  remainingBalance: number;
   status: string;
   paymentStatus: string;
   notes?: string | null;
@@ -75,6 +83,8 @@ type SaleDetails = {
     method?: string;
     status?: string;
     paymentDate?: string;
+    reference?: string | null;
+    notes?: string | null;
   }[];
   client: {
     user?: {
@@ -90,6 +100,12 @@ type SaleFormItem = {
   quantity: number;
 };
 
+type PaymentMethod =
+  | "CASH"
+  | "BANK_TRANSFER"
+  | "MOBILE_MONEY"
+  | "CARD";
+
 const currency = (value: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -104,6 +120,14 @@ const dateFormat = (value: string) =>
         day: "numeric",
       })
     : "-";
+
+function todayDate() {
+  const date = new Date();
+  const offset = date.getTimezoneOffset();
+  return new Date(date.getTime() - offset * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+}
 
 function StatusBadge({ value }: { value: string }) {
   const styles: Record<string, string> = {
@@ -143,19 +167,30 @@ export default function SalesPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
 
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
   const [details, setDetails] = useState<SaleDetails | null>(null);
 
   const [clientId, setClientId] = useState("");
   const [notes, setNotes] = useState("");
+  const [initialPaidAmount, setInitialPaidAmount] = useState("0");
+  const [initialPaymentMethod, setInitialPaymentMethod] =
+    useState<PaymentMethod>("CASH");
   const [formItems, setFormItems] = useState<SaleFormItem[]>([
     { productId: "", quantity: 1 },
   ]);
 
   const [editStatus, setEditStatus] = useState("COMPLETED");
-  const [editPaymentStatus, setEditPaymentStatus] = useState("UNPAID");
   const [editNotes, setEditNotes] = useState("");
+
+  // PAYMENT FORM
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethod>("CASH");
+  const [paymentDate, setPaymentDate] = useState(todayDate());
+  const [paymentReference, setPaymentReference] = useState("");
+  const [paymentNotes, setPaymentNotes] = useState("");
 
   const fetchData = useCallback(async () => {
     try {
@@ -198,13 +233,28 @@ export default function SalesPage() {
         ? clientsData
         : clientsData.clients ?? [];
 
-      setSales(salesList);
+      setSales(
+        salesList.map((sale: Sale) => ({
+          ...sale,
+          paidAmount: Number(sale.paidAmount ?? 0),
+          remainingBalance: Number(
+            sale.remainingBalance ??
+              Math.max(
+                0,
+                Number(sale.totalAmount) -
+                  Number(sale.paidAmount ?? 0)
+              )
+          ),
+        }))
+      );
+
       setProducts(
         productsList.map((product: Product & { _id?: string }) => ({
           ...product,
           id: product.id ?? product._id ?? "",
         }))
       );
+
       setClients(
         clientsList.map((client: Client & { _id?: string }) => ({
           ...client,
@@ -259,6 +309,7 @@ export default function SalesPage() {
 
   const formTotal = formItems.reduce((sum, item) => {
     const product = products.find((p) => p.id === item.productId);
+
     return (
       sum +
       (product ? product.sellingPrice * Number(item.quantity || 0) : 0)
@@ -268,6 +319,8 @@ export default function SalesPage() {
   function resetCreateForm() {
     setClientId("");
     setNotes("");
+    setInitialPaidAmount("0");
+    setInitialPaymentMethod("CASH");
     setFormItems([{ productId: "", quantity: 1 }]);
   }
 
@@ -343,12 +396,24 @@ export default function SalesPage() {
         }
       }
 
+      const initialPayment = Number(initialPaidAmount);
+
+      if (
+        !Number.isFinite(initialPayment) ||
+        initialPayment < 0 ||
+        initialPayment > formTotal
+      ) {
+        throw new Error("Paid amount must be between 0 and the total amount.");
+      }
+
       const response = await fetch("/api/sales", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           clientId: clientId || undefined,
           notes,
+          paidAmount: initialPayment,
+          paymentMethod: initialPaymentMethod,
           items: validItems.map((item) => ({
             productId: item.productId,
             quantity: Number(item.quantity),
@@ -404,7 +469,6 @@ export default function SalesPage() {
   function openEdit(sale: Sale) {
     setSelectedSale(sale);
     setEditStatus(sale.status);
-    setEditPaymentStatus(sale.paymentStatus);
     setEditNotes(sale.notes ?? "");
     setShowEdit(true);
   }
@@ -425,7 +489,6 @@ export default function SalesPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             status: editStatus,
-            paymentStatus: editPaymentStatus,
             notes: editNotes,
           }),
         }
@@ -449,9 +512,98 @@ export default function SalesPage() {
     }
   }
 
+  function openPayment(sale: Sale) {
+    const remaining = Number(sale.remainingBalance ?? 0);
+
+    if (remaining <= 0 || sale.status === "CANCELLED") {
+      return;
+    }
+
+    setSelectedSale(sale);
+    setPaymentAmount(remaining.toFixed(2));
+    setPaymentMethod("CASH");
+    setPaymentDate(todayDate());
+    setPaymentReference("");
+    setPaymentNotes("");
+    setError("");
+    setShowPayment(true);
+  }
+
+  async function recordPayment(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+
+    if (!selectedSale) return;
+
+    const amount = Number(paymentAmount);
+    const remaining = Number(
+      selectedSale.remainingBalance ?? 0
+    );
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError("Enter a valid payment amount.");
+      return;
+    }
+
+    if (amount > remaining + 0.001) {
+      setError(
+        `Payment cannot exceed the remaining balance of ${currency(remaining)}.`
+      );
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setError("");
+      setSuccess("");
+
+      const response = await fetch("/api/payments", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          saleId: selectedSale.id,
+          amount,
+          method: paymentMethod,
+          paymentDate,
+          reference: paymentReference,
+          notes: paymentNotes,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to record payment");
+      }
+
+      setShowPayment(false);
+      setSuccess(
+        `Payment ${data.paymentNo} recorded successfully for ${selectedSale.saleNo}.`
+      );
+
+      await fetchData();
+
+      // Refresh details if the details modal is currently being used.
+      if (showDetails) {
+        await openDetails(selectedSale);
+      }
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to record payment"
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <div className="space-y-6 p-4 md:p-6">
-      {/* Page header */}
+      {/* PAGE HEADER */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Sales</h1>
@@ -483,7 +635,7 @@ export default function SalesPage() {
         </div>
       </div>
 
-      {/* Notifications */}
+      {/* NOTIFICATIONS */}
       {error && (
         <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           <AlertCircle size={18} />
@@ -512,7 +664,7 @@ export default function SalesPage() {
         </div>
       )}
 
-      {/* Statistics */}
+      {/* STATISTICS */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           title="Total Sales"
@@ -540,7 +692,7 @@ export default function SalesPage() {
         />
       </div>
 
-      {/* Sales table */}
+      {/* SALES TABLE */}
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-gray-100 p-4 lg:flex-row lg:items-center lg:justify-between">
           <h2 className="font-semibold text-gray-900">Sales History</h2>
@@ -584,7 +736,7 @@ export default function SalesPage() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[850px] text-left text-sm">
+          <table className="w-full min-w-[1050px] text-left text-sm">
             <thead className="bg-gray-50 text-xs uppercase text-gray-500">
               <tr>
                 <th className="px-5 py-4 font-semibold">Sale No.</th>
@@ -592,6 +744,7 @@ export default function SalesPage() {
                 <th className="px-5 py-4 font-semibold">Date</th>
                 <th className="px-5 py-4 font-semibold">Items</th>
                 <th className="px-5 py-4 font-semibold">Total</th>
+                <th className="px-5 py-4 font-semibold">Balance</th>
                 <th className="px-5 py-4 font-semibold">Status</th>
                 <th className="px-5 py-4 font-semibold">Payment</th>
                 <th className="px-5 py-4 text-right font-semibold">Actions</th>
@@ -600,15 +753,15 @@ export default function SalesPage() {
 
             <tbody className="divide-y divide-gray-100">
               {loading ? (
-                <tr key="loading">
-                  <td colSpan={8} className="py-12 text-center text-gray-500">
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-gray-500">
                     <Loader2 className="mx-auto mb-2 animate-spin" />
                     Loading sales...
                   </td>
                 </tr>
               ) : filteredSales.length === 0 ? (
-                <tr key="empty">
-                  <td colSpan={8} className="py-12 text-center text-gray-500">
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-gray-500">
                     No sales found
                   </td>
                 </tr>
@@ -633,6 +786,9 @@ export default function SalesPage() {
                     <td className="px-5 py-4 font-semibold text-gray-900">
                       {currency(sale.totalAmount)}
                     </td>
+                    <td className="px-5 py-4 font-medium text-gray-700">
+                      {currency(sale.remainingBalance)}
+                    </td>
                     <td className="px-5 py-4">
                       <StatusBadge value={sale.status} />
                     </td>
@@ -641,6 +797,18 @@ export default function SalesPage() {
                     </td>
                     <td className="px-5 py-4">
                       <div className="flex justify-end gap-2">
+                        {sale.remainingBalance > 0 &&
+                          sale.status !== "CANCELLED" && (
+                            <button
+                              onClick={() => openPayment(sale)}
+                              title="Record payment"
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#741F35] px-3 py-2 text-xs font-semibold text-white hover:bg-[#5f192b]"
+                            >
+                              <CreditCard size={14} />
+                              Record Payment
+                            </button>
+                          )}
+
                         <button
                           onClick={() => void openDetails(sale)}
                           title="View details"
@@ -648,6 +816,7 @@ export default function SalesPage() {
                         >
                           <Eye size={16} />
                         </button>
+
                         <button
                           onClick={() => openEdit(sale)}
                           title="Edit sale"
@@ -681,25 +850,31 @@ export default function SalesPage() {
               <label className="mb-1.5 block text-sm font-medium text-gray-700">
                 Customer
               </label>
+
               <select
-  value={clientId}
-  onChange={(e) => setClientId(e.target.value)}
-  className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
->
-  <option value="">Walk-in customer</option>
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+                className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
+              >
+                <option value="">Walk-in customer</option>
 
-  {clients
-    .filter((client) => client.user?.isActive && (client.id || client._id))
-    .map((client) => {
-      const clientIdValue = client.id || client._id!;
+                {clients
+                  .filter(
+                    (client) =>
+                      client.user?.isActive &&
+                      (client.id || client._id)
+                  )
+                  .map((client) => {
+                    const value = client.id || client._id!;
 
-      return (
-        <option key={clientIdValue} value={clientIdValue}>
-          {client.user.fullName} - {client.user.email}
-        </option>
-      );
-    })}
-</select>
+                    return (
+                      <option key={value} value={value}>
+                        {client.user.fullName} - {client.user.email}
+                      </option>
+                    );
+                  })}
+              </select>
+
               <p className="mt-1 text-xs text-gray-500">
                 Leave empty for a walk-in customer.
               </p>
@@ -707,7 +882,10 @@ export default function SalesPage() {
 
             <div>
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="font-semibold text-gray-800">Sale Items</h3>
+                <h3 className="font-semibold text-gray-800">
+                  Sale Items
+                </h3>
+
                 <button
                   type="button"
                   onClick={addItem}
@@ -732,15 +910,21 @@ export default function SalesPage() {
                         <label className="mb-1 block text-xs font-medium text-gray-600">
                           Product
                         </label>
+
                         <select
                           value={item.productId}
                           onChange={(e) =>
-                            updateItem(index, "productId", e.target.value)
+                            updateItem(
+                              index,
+                              "productId",
+                              e.target.value
+                            )
                           }
                           required
                           className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
                         >
                           <option value="">Select product</option>
+
                           {products
                             .filter(
                               (p) =>
@@ -763,6 +947,7 @@ export default function SalesPage() {
                         <label className="mb-1 block text-xs font-medium text-gray-600">
                           Quantity
                         </label>
+
                         <input
                           type="number"
                           min="1"
@@ -784,6 +969,7 @@ export default function SalesPage() {
                         <label className="mb-1 block text-xs font-medium text-gray-600">
                           Subtotal
                         </label>
+
                         <div className="rounded-lg bg-gray-50 px-3 py-2.5 text-sm font-semibold text-gray-800">
                           {currency(
                             (product?.sellingPrice ?? 0) *
@@ -811,6 +997,7 @@ export default function SalesPage() {
               <label className="mb-1.5 block text-sm font-medium text-gray-700">
                 Notes
               </label>
+
               <textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -824,9 +1011,67 @@ export default function SalesPage() {
               <span className="font-semibold text-gray-700">
                 Total Amount
               </span>
+
               <span className="text-xl font-bold text-[#741F35]">
                 {currency(formTotal)}
               </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                  Amount Paid ($)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max={formTotal}
+                  step="0.01"
+                  value={initialPaidAmount}
+                  onChange={(e) => setInitialPaidAmount(e.target.value)}
+                  className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
+                  placeholder="0.00"
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  Enter 0 if the customer has not paid yet.
+                </p>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                  Payment Method
+                </label>
+                <select
+                  value={initialPaymentMethod}
+                  onChange={(e) =>
+                    setInitialPaymentMethod(e.target.value as PaymentMethod)
+                  }
+                  className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
+                >
+                  <option value="CASH">Cash</option>
+                  <option value="BANK_TRANSFER">Bank Transfer</option>
+                  <option value="MOBILE_MONEY">Mobile Money</option>
+                  <option value="CARD">Card</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+              <div className="flex justify-between text-sm">
+                <span className="text-gray-600">Total Amount</span>
+                <span className="font-semibold">{currency(formTotal)}</span>
+              </div>
+              <div className="mt-2 flex justify-between text-sm">
+                <span className="text-gray-600">Amount Paid</span>
+                <span className="font-semibold text-green-700">
+                  {currency(Number(initialPaidAmount || 0))}
+                </span>
+              </div>
+              <div className="mt-2 flex justify-between border-t border-gray-200 pt-2 text-sm">
+                <span className="font-semibold text-gray-700">Remaining Balance</span>
+                <span className="font-bold text-[#741F35]">
+                  {currency(Math.max(0, formTotal - Number(initialPaidAmount || 0)))}
+                </span>
+              </div>
             </div>
 
             <div className="flex justify-end gap-3 border-t border-gray-100 pt-4">
@@ -837,13 +1082,165 @@ export default function SalesPage() {
               >
                 Cancel
               </button>
+
               <button
                 type="submit"
                 disabled={saving}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#741F35] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#5f192b] disabled:opacity-60"
               >
-                {saving && <Loader2 size={16} className="animate-spin" />}
+                {saving && (
+                  <Loader2 size={16} className="animate-spin" />
+                )}
                 Create Sale
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* RECORD PAYMENT MODAL */}
+      {showPayment && selectedSale && (
+        <Modal
+          title={`Record Payment — ${selectedSale.saleNo}`}
+          onClose={() => setShowPayment(false)}
+        >
+          <form onSubmit={recordPayment} className="space-y-5">
+            <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+              <p className="mb-3 text-sm font-semibold text-gray-800">
+                Sale Information
+              </p>
+
+              <div className="space-y-3">
+                <SummaryRow
+                  label="Sale Number"
+                  value={selectedSale.saleNo}
+                />
+                <SummaryRow
+                  label="Customer"
+                  value={selectedSale.clientName || "Walk-in customer"}
+                />
+                <SummaryRow
+                  label="Sale Total"
+                  value={currency(selectedSale.totalAmount)}
+                />
+                <SummaryRow
+                  label="Already Paid"
+                  value={currency(selectedSale.paidAmount)}
+                />
+
+                <div className="border-t border-gray-200 pt-3">
+                  <SummaryRow
+                    label="Remaining Balance"
+                    value={currency(selectedSale.remainingBalance)}
+                    highlight
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                Payment Amount ($)
+              </label>
+
+              <input
+                type="number"
+                min="0.01"
+                max={selectedSale.remainingBalance}
+                step="0.01"
+                value={paymentAmount}
+                onChange={(e) => setPaymentAmount(e.target.value)}
+                required
+                className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
+                placeholder="Enter amount"
+              />
+
+              <p className="mt-1 text-xs text-gray-500">
+                Maximum amount: {currency(selectedSale.remainingBalance)}
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                Payment Method
+              </label>
+
+              <select
+                value={paymentMethod}
+                onChange={(e) =>
+                  setPaymentMethod(e.target.value as PaymentMethod)
+                }
+                required
+                className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
+              >
+                <option value="CASH">Cash</option>
+                <option value="BANK_TRANSFER">Bank Transfer</option>
+                <option value="MOBILE_MONEY">Mobile Money</option>
+                <option value="CARD">Card</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                Payment Date
+              </label>
+
+              <input
+                type="date"
+                value={paymentDate}
+                onChange={(e) => setPaymentDate(e.target.value)}
+                required
+                className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                Reference (Optional)
+              </label>
+
+              <input
+                value={paymentReference}
+                onChange={(e) => setPaymentReference(e.target.value)}
+                placeholder="Transaction ID or receipt number"
+                className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                Notes (Optional)
+              </label>
+
+              <textarea
+                rows={2}
+                value={paymentNotes}
+                onChange={(e) => setPaymentNotes(e.target.value)}
+                placeholder="Additional payment information..."
+                className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-3 border-t border-gray-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setShowPayment(false)}
+                className="rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#741F35] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#5f192b] disabled:opacity-60"
+              >
+                {saving ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <CreditCard size={16} />
+                )}
+                Record Payment
               </button>
             </div>
           </form>
@@ -865,7 +1262,10 @@ export default function SalesPage() {
           ) : (
             <div className="space-y-5">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <InfoBox label="Sale Number" value={details.sale.saleNo} />
+                <InfoBox
+                  label="Sale Number"
+                  value={details.sale.saleNo}
+                />
                 <InfoBox
                   label="Customer"
                   value={
@@ -882,12 +1282,14 @@ export default function SalesPage() {
                   label="Sale Type"
                   value={details.sale.saleType}
                 />
+
                 <div className="rounded-lg bg-gray-50 p-3">
                   <p className="text-xs text-gray-500">Sale Status</p>
                   <div className="mt-2">
                     <StatusBadge value={details.sale.status} />
                   </div>
                 </div>
+
                 <div className="rounded-lg bg-gray-50 p-3">
                   <p className="text-xs text-gray-500">Payment Status</p>
                   <div className="mt-2">
@@ -896,10 +1298,26 @@ export default function SalesPage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <InfoBox
+                  label="Sale Total"
+                  value={currency(details.sale.totalAmount)}
+                />
+                <InfoBox
+                  label="Already Paid"
+                  value={currency(details.sale.paidAmount)}
+                />
+                <InfoBox
+                  label="Remaining Balance"
+                  value={currency(details.sale.remainingBalance)}
+                />
+              </div>
+
               <div>
                 <h3 className="mb-3 font-semibold text-gray-800">
                   Products
                 </h3>
+
                 <div className="overflow-x-auto rounded-lg border border-gray-200">
                   <table className="w-full min-w-[500px] text-sm">
                     <thead className="bg-gray-50 text-gray-500">
@@ -910,6 +1328,7 @@ export default function SalesPage() {
                         <th className="px-4 py-3 text-right">Subtotal</th>
                       </tr>
                     </thead>
+
                     <tbody className="divide-y divide-gray-100">
                       {details.items.map((item, index) => (
                         <tr key={item.id ?? `${item.productId}-${index}`}>
@@ -937,28 +1356,11 @@ export default function SalesPage() {
                 </div>
               </div>
 
-              <div className="flex justify-between rounded-lg bg-[#741F35]/5 p-4">
-                <span className="font-semibold text-gray-700">
-                  Total Amount
-                </span>
-                <span className="text-lg font-bold text-[#741F35]">
-                  {currency(details.sale.totalAmount)}
-                </span>
-              </div>
-
-              {details.sale.notes && (
-                <div>
-                  <p className="text-xs font-medium text-gray-500">Notes</p>
-                  <p className="mt-1 text-sm text-gray-700">
-                    {details.sale.notes}
-                  </p>
-                </div>
-              )}
-
               <div>
                 <h3 className="mb-2 font-semibold text-gray-800">
                   Payment Records
                 </h3>
+
                 {details.payments.length === 0 ? (
                   <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">
                     No payment records found.
@@ -968,18 +1370,54 @@ export default function SalesPage() {
                     {details.payments.map((payment) => (
                       <div
                         key={payment.id}
-                        className="flex justify-between rounded-lg border border-gray-100 p-3 text-sm"
+                        className="flex flex-col justify-between gap-2 rounded-lg border border-gray-100 p-3 text-sm sm:flex-row sm:items-center"
                       >
-                        <span>
-                          {payment.method || "Payment"} ·{" "}
-                          {payment.status || "Recorded"}
-                        </span>
+                        <div>
+                          <p className="font-medium text-gray-800">
+                            {payment.method || "Payment"} ·{" "}
+                            {payment.status || "Recorded"}
+                          </p>
+                          <p className="text-xs text-gray-500">
+                            {payment.paymentDate
+                              ? dateFormat(payment.paymentDate)
+                              : ""}
+                            {payment.reference
+                              ? ` · Ref: ${payment.reference}`
+                              : ""}
+                          </p>
+                        </div>
+
                         <strong>{currency(payment.amount)}</strong>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
+
+              {details.sale.notes && (
+                <div>
+                  <p className="text-xs font-medium text-gray-500">
+                    Sale Notes
+                  </p>
+                  <p className="mt-1 text-sm text-gray-700">
+                    {details.sale.notes}
+                  </p>
+                </div>
+              )}
+
+              {details.sale.remainingBalance > 0 &&
+                details.sale.status !== "CANCELLED" && (
+                  <button
+                    onClick={() => {
+                      setShowDetails(false);
+                      openPayment(details.sale);
+                    }}
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#741F35] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#5f192b]"
+                  >
+                    <CreditCard size={16} />
+                    Record Payment
+                  </button>
+                )}
             </div>
           )}
         </Modal>
@@ -996,6 +1434,7 @@ export default function SalesPage() {
               <label className="mb-1.5 block text-sm font-medium text-gray-700">
                 Sale Status
               </label>
+
               <select
                 value={editStatus}
                 onChange={(e) => setEditStatus(e.target.value)}
@@ -1009,23 +1448,9 @@ export default function SalesPage() {
 
             <div>
               <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                Payment Status
-              </label>
-              <select
-                value={editPaymentStatus}
-                onChange={(e) => setEditPaymentStatus(e.target.value)}
-                className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
-              >
-                <option value="UNPAID">Unpaid</option>
-                <option value="PARTIAL">Partial</option>
-                <option value="PAID">Paid</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-gray-700">
                 Notes
               </label>
+
               <textarea
                 rows={3}
                 value={editNotes}
@@ -1033,6 +1458,10 @@ export default function SalesPage() {
                 className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-[#741F35]"
               />
             </div>
+
+            <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+              Payment status is updated automatically when you record a payment.
+            </p>
 
             <div className="flex justify-end gap-3 border-t border-gray-100 pt-4">
               <button
@@ -1042,18 +1471,44 @@ export default function SalesPage() {
               >
                 Cancel
               </button>
+
               <button
                 type="submit"
                 disabled={saving}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#741F35] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
-                {saving && <Loader2 size={16} className="animate-spin" />}
+                {saving && (
+                  <Loader2 size={16} className="animate-spin" />
+                )}
                 Save Changes
               </button>
             </div>
           </form>
         </Modal>
       )}
+    </div>
+  );
+}
+
+function SummaryRow({
+  label,
+  value,
+  highlight = false,
+}: {
+  label: string;
+  value: string;
+  highlight?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-sm text-gray-500">{label}</span>
+      <span
+        className={`text-sm font-semibold ${
+          highlight ? "text-[#741F35]" : "text-gray-900"
+        }`}
+      >
+        {value}
+      </span>
     </div>
   );
 }
@@ -1084,7 +1539,10 @@ function StatCard({
           {icon}
         </div>
       </div>
-      <p className="mt-4 text-2xl font-bold text-gray-900">{value}</p>
+
+      <p className="mt-4 text-2xl font-bold text-gray-900">
+        {value}
+      </p>
     </div>
   );
 }
@@ -1109,6 +1567,7 @@ function Modal({
       >
         <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
           <h2 className="font-semibold text-gray-900">{title}</h2>
+
           <button
             onClick={onClose}
             type="button"
@@ -1118,6 +1577,7 @@ function Modal({
             <X size={19} />
           </button>
         </div>
+
         <div className="max-h-[80vh] overflow-y-auto p-5">
           {children}
         </div>

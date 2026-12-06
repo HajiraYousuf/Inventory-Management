@@ -27,7 +27,7 @@ type CartItem = {
 };
 
 const navLinks = [
-  { name: "Home", href: "/client", icon: Home },
+  { name: "Home", href: "/", icon: Home },
   { name: "Products", href: "/client/products", icon: Package },
   { name: "My Orders", href: "/client/orders", icon: ShoppingCart },
   { name: "Payments", href: "/client/payments", icon: CreditCard },
@@ -152,7 +152,7 @@ export default function ClientNavbar() {
   }
 
   function isActive(href: string) {
-    return href === "/client"
+    return href === "/"
       ? pathname === href
       : pathname.startsWith(href);
   }
